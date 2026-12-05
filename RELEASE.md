@@ -1,30 +1,46 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build final lulus uji; belum dibagikan.** Tidak ada yang diunggah atau dipublikasikan.
+Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
 ## Build final
 
 | | |
 |---|---|
-| File | `dist\NotchWindows-Setup-1.0.0.exe` (5 Des 2026 19:57, 121.764.298 byte) |
-| SHA256 | `10ef4b15212378c74b0efeb99267be3e13d39870660cec13edcc186eb979a2ac` |
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (5 Des 2026 22:51, 121.766.013 byte) |
+| SHA256 | `c85f7574d4ebd1423d9bd68430c1ac02ac4d01e333950a4318af2f6a41dbc21d` |
 | Tanda tangan digital | tidak ada |
 
-## Hasil uji pemasangan (5 Des 2026, build final, mode senyap `/S`)
+## Perubahan pada build final
+
+- Fuse akses file (`GrantFileProtocolExtraPrivileges`) dimatikan; halaman dimuat lewat `app://notch`.
+- CSP ditambah `frame-src 'none'`.
+- Badge OTP hanya diberikan bila kode berada dekat kata kunci; badge palsu pada email notifikasi/promo hilang.
+- Angka utama Gmail menghitung thread belum dibaca di Inbox, ditampilkan sebagai "66 belum dibaca · +N OTP dari Spam" (angka contoh).
+
+## Hasil uji build final (5 Des 2026)
 
 | Uji | Hasil |
 |---|---|
 | SHA256 cocok | Lulus |
-| Upgrade (pasang ulang di atas instalasi): catatan, pengaturan, autostart tetap | Lulus |
+| `npm test` / `scripts/e2e.js` / `scripts/e2e-packaged.js` | Lulus (35/35, 77/77, 13/13) |
+| Upgrade senyap dari build 19:57: catatan dan koneksi Gmail tetap | Lulus |
+| Gmail akun asli: tetap terhubung, angka utama cocok dengan angka dari pengguna, badge OTP | Lulus |
+| Review security (statis) | Layak |
+| `npm audit --omit=dev` | Lulus (0 temuan) |
+
+Rincian: [QA-REPORT.md](QA-REPORT.md) dan [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
+
+### Uji pemasangan yang dilakukan pada build 19:57 (tidak diulang pada build final)
+
+| Uji (mode senyap `/S`) | Hasil |
+|---|---|
+| Pasang ulang di atas instalasi: catatan, pengaturan, autostart tetap | Lulus |
 | Entri autostart mengarah ke exe terpasang; hilang saat dimatikan | Lulus |
 | Uninstall: program, entri autostart, pintasan, entri Installed apps, proses hilang | Lulus |
 | Uninstall: `notes.dat`, `settings.dat`, `Local State` tetap, identik byte per byte | Lulus |
 | Pasang kembali: aplikasi berjalan, catatan utuh | Lulus |
-| `npm audit --omit=dev` | Lulus (0 temuan) |
-| Penghapusan `gmail.dat` dan pencabutan token saat uninstall | Belum diuji (Gmail belum pernah login, file tidak ada) |
-| Peringatan "izin akses Gmail BELUM dicabut" saat offline | Belum diuji |
-| Wizard install dan uninstall lewat Settings (bukan senyap) | Belum diuji |
-| Aplikasi benar-benar menyala setelah logout/login | Belum diuji (hanya entri registry) |
+
+Belum diuji: penghapusan `gmail.dat` dan pencabutan token saat uninstall (waktu itu Gmail belum login); peringatan "izin akses Gmail BELUM dicabut" saat offline; wizard install dan uninstall lewat Settings; aplikasi benar-benar menyala setelah logout/login.
 
 ## Persyaratan sistem
 
@@ -49,7 +65,7 @@ Status: **build final lulus uji; belum dibagikan.** Tidak ada yang diunggah atau
 3. Jalankan installer baru tanpa uninstall dulu, ke folder yang sama.
 4. Buka aplikasi dan periksa catatan, pengaturan, dan koneksi Gmail.
 
-Data berada di luar folder aplikasi dan tetap ada (diuji dengan memasang ulang build yang sama; upgrade antarversi belum diuji). Pemasangan senyap menutup aplikasi dan tidak membukanya kembali.
+Data berada di luar folder aplikasi dan tetap ada (diuji: upgrade senyap dari build 19:57 ke build final; upgrade antar nomor versi belum diuji). Pemasangan senyap menutup aplikasi dan tidak membukanya kembali.
 
 ### Cadangkan dan pulihkan data
 
@@ -109,11 +125,13 @@ Jangan kirim Client Secret lewat chat atau file teks.
 
 ## Batasan yang diketahui
 
-- Gmail dengan akun Google asli belum diuji (hanya dengan tiruan) dan memerlukan Client ID milik pengguna.
+- Gmail memerlukan Client ID milik pengguna. Dengan akun asli baru diuji hanya-baca pada satu akun.
+- Salinan exe yang diganti nama bisa melewati guard port debug; risiko rendah, butuh akses akun Windows yang sama.
+- Uji hover tab 20 percobaan belum diulang pada build final.
 - Taskbar di atas dan multi-monitor belum diuji.
 - Installer tidak bertanda tangan digital; SmartScreen bisa memperingatkan dan Smart App Control bisa memblokir.
 - Badge OTP berbasis kedekatan: kode yang jauh dari kata kunci bisa tidak diberi badge (tetap disamarkan, dan bila di Spam tidak dihitung).
-- Angka utama Gmail = thread belum dibaca di INBOX; belum dicocokkan ulang dengan Gmail web (bila tab kategori aktif, angka web bisa berbeda).
+- Angka utama Gmail = thread belum dibaca di INBOX; bila tab kategori aktif, angka Gmail web bisa berbeda.
 - Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
 - Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
 - Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.
@@ -131,9 +149,9 @@ Jangan kirim Client Secret lewat chat atau file teks.
 ## Checklist rilis
 
 Build
-- [x] Perbaikan fitur dan tampilan masuk build 19:57
+- [x] Perbaikan fitur dan keamanan masuk build 22:51
 - [ ] Nomor versi diputuskan; naikkan bila 1.0.0 sudah pernah dibagikan ke orang lain
-- [x] E2E 66/66 (QA-REPORT.md)
+- [x] `npm test` 35/35, E2E 77/77, E2E paket 13/13 (QA-REPORT.md)
 - [x] `npm audit --omit=dev`: 0 temuan
 - [ ] Advisori Electron diperiksa
 
@@ -142,12 +160,12 @@ Persetujuan
 - [x] Uji fungsi lulus (Nadin, QA-REPORT.md)
 - [ ] Tampilan disetujui (Gita): belum ada konfirmasi
 
-Uji pemasangan dengan installer final
+Uji pemasangan
 - [ ] Install bersih tanpa data lama
-- [x] Upgrade di atas instalasi: catatan dan pengaturan tetap ada
-- [x] Entri autostart muncul saat dicentang dan hilang saat dimatikan
-- [x] Uninstall: sisa dicatat di bagian Uninstall
-- [x] Pasang kembali untuk pengguna
+- [x] Upgrade ke build final: catatan dan koneksi Gmail tetap ada
+- [x] Entri autostart muncul saat dicentang dan hilang saat dimatikan (build 19:57)
+- [x] Uninstall: sisa dicatat di bagian Uninstall (build 19:57)
+- [x] Aplikasi terpasang untuk pengguna
 
 Penerbitan
 - [x] `powershell -NoProfile -File scripts\hash-installer.ps1` (menghasilkan `dist\NotchWindows-Setup-<versi>.exe.sha256`)

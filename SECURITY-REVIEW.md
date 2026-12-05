@@ -597,3 +597,98 @@ Batasan: isi email tidak dibuka, token tidak didekripsi, dan akun Google penggun
 
 - Isi screenshot dan `design/*.png` (perlu peninjauan manusia).
 - Uninstall (Raffi), `npm audit` live, dan advisori Electron.
+
+## Review build 22:40 (statis)
+
+Build: `dist\NotchWindows-Setup-1.0.0.exe`, SHA256 `0935f5a9…9671a58` (cocok dengan yang diberikan). Commit `620a8db` di cabang `fix/akses-file-dan-otp`, belum di-push. Review statis, tanpa menjalankan aplikasi dan tanpa mengakses Gmail. Nadin menguji Gmail asli.
+
+**Keputusan keamanan: layak.** Fuse, CSP, scope, dan penyamaran OTP lulus. **Siap push: belum**, menunggu peninjauan manusia atas `screenshots/4-gmail.png` (lihat poin 5).
+
+| No | Poin | Hasil | Bukti |
+|----|------|-------|-------|
+| 1 | Fuse di exe | **Lulus** | `GrantFileProtocolExtraPrivileges` **Disabled**. Dibaca dengan `@electron/fuses read` dari `dist\win-unpacked\Notch Windows.exe`: RunAsNode, EnableNodeOptionsEnvironmentVariable, EnableNodeCliInspectArguments, EnableCookieEncryption: Disabled. OnlyLoadAppFromAsar: Enabled. EnableEmbeddedAsarIntegrityValidation: Disabled (tidak diatur di `package.json`). Satu fuse tanpa nama di alat ini: Enabled. |
+| 2 | CSP baru | **Lulus** | `index.html:5`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. Tanpa `unsafe-inline` dan `unsafe-eval`. Catatan: `frame-ancestors` di meta diabaikan browser; tidak berdampak karena tidak ada pembingkaian. |
+| 3 | Penyamaran tidak melemah | **Lulus** | Lihat tabel di bawah dan `npm test` **34/34** lulus. |
+| 4 | Scope | **Lulus** | Hanya `gmail.readonly` (`gmail.js:8`). Endpoint yang dipakai: `GET /labels/INBOX` (labels.get, termasuk `threadsUnread`), `GET /messages` (daftar), `GET /messages/{id}` (metadata atau full), dan `POST` ke token dan revoke OAuth. Tidak ada endpoint tulis Gmail (modify, send, trash, batchModify) dan tidak ada `threads` list. |
+| 5 | Pindai secret di `620a8db` | **Lulus, dengan satu catatan** | Baris tambahan: 0 cocok (GOCSPX, ya29., 1//, client ID, PEM, client_secret atau refresh_token berisi nilai, path user, nama pribadi). HEAD: hanya nama pola di dokumen review. Path user di `QA-REPORT.md` sudah `<user>` di HEAD. **Catatan:** `screenshots/4-gmail.png` berubah di commit ini (21711 → 22359 byte). Isinya belum saya buka (aturan: tidak membaca isi email). Perlu peninjauan manusia sebelum push. |
+
+### Poin 3: perubahan `otp.js` dan `gmail.js`
+
+- **Penyamaran (`gmail.js:210`):** `hide = otp || [subject, from, snippet, body].some(hasKeyword)`. Sebelumnya `hide` tidak memperhitungkan kata kunci di subjek dan pengirim, jadi sekarang lebih ketat. Badge OTP (`isOtp`) tidak lagi menjadi syarat penyamaran.
+- **Kandidat isi penuh:** pencarian Gmail `OTP_QUERY` kini memuat `pin`, sehingga semua kata kunci di `KEYWORD` tercakup. Email yang memuat kata kunci di isi selalu diambil dalam format penuh, jadi `hide` konsisten dengan isi yang ditampilkan.
+- **Uji:** `npm test` 34/34. Tabel di bawah dihitung dengan fungsi yang sama seperti `gmail.js:210`.
+
+| Mode | Subjek (isi) | Badge | Tampil | Status |
+|---|---|---|---|---|
+| [penuh] | Order #482913 dikirim (`Kode verifikasi: `, tanpa angka) | tidak | Order #•••• dikirim | **ok, tanpa badge tetap tersamar** |
+| [penuh] | Order #482913 dikirim (`Kode verifikasi: 482913`) | ya | Order #•••• dikirim | ok |
+| [penuh] | Order #482913 dikirim (`Your PIN: 4821`) | ya | Order #•••• dikirim | ok |
+| [penuh] | Update tagihan (`Tagihan 482913 dan kode verifikasi: Anda`) | tidak | Update tagihan | ok (digit tidak ditampilkan) |
+| [penuh] | Kode verifikasi Anda (`Masukkan 482913 dalam 5 menit`) | ya | Kode verifikasi Anda | ok (kode di isi) |
+| [penuh] | Halo (`Kode verifikasi Anda 665544.`) | ya | Halo | ok |
+| tanpa isi | Kode login 20240517 | ya | Kode login •••• | ok |
+| tanpa isi | Your PIN is 4821 | ya | Your PIN is •••• | ok |
+| tanpa isi | Resi 20240517 OTP | tidak | Resi •••• OTP | ok |
+| tanpa isi | Order #123456 kode login 482913 | ya | Order #•••• kode login •••• | ok |
+| tanpa isi | Passcode 4821 untuk masuk | ya | Passcode •••• untuk masuk | ok |
+| tanpa isi | Kode akses 662017 | ya | Kode akses •••• | ok |
+| tanpa isi | Kode verifikasi Order #123456 | tidak | Kode verifikasi Order #•••• | ok |
+| tanpa isi | Promo 482913 | tidak | Promo •••• | ok |
+| tanpa isi | Order #482913 untuk login (tanpa kata kunci) | tidak | tampil | disengaja (nomor referensi) |
+| tanpa isi | Pesanan #88213 dikirim / Pembayaran 20240517 berhasil / Total Rp 482913 | tidak | tampil | disengaja (tanpa kata kunci) |
+
+Hasil: tidak ada digit OTP yang tampil di baris mana pun. Nomor referensi hanya tampil bila email tidak memuat kata kunci sama sekali, sesuai desain. Untuk email tanpa badge yang memuat kata kunci (baris pertama), subjek tetap tersamar.
+
+Catatan: "tanpa isi" berarti isi tidak diambil. Ringkasan hanya menampilkan subjek dan pengirim, tidak pernah isi, jadi isi yang tidak diambil tidak bisa bocor. Baris "tanpa isi" dengan kata kunci hanya di isi tidak diperlukan selama `OTP_QUERY` mencakup kata kunci tersebut (sudah demikian).
+
+### Poin 5: yang perlu ditinjau sebelum push
+
+- `screenshots/4-gmail.png`: diubah di commit `620a8db`. Perlu dicek manusia: bila berisi email atau pengirim asli, ganti dengan data demo atau keluarkan.
+- `QA-REPORT.md` (perubahan belum di-commit, 25 baris dari uji Gmail Raffi): tidak memuat path pribadi maupun isi email. Keputusan ada di tangan Raffi apakah dimasukkan ke commit. Isinya menyatakan "BELUM LAYAK RILIS" untuk bagian Gmail asli.
+- `scripts/e2e.js` menyalin Electron ke folder sementara untuk menguji fuse. Tidak ada path pengguna di dalamnya.
+
+### Belum dicek
+
+- Isi installer tidak diekstrak (tanpa 7z). Fuse dibaca dari exe di `dist\win-unpacked`, bukan dari exe di dalam installer.
+- Pengujian runtime Gmail asli: Nadin.
+- Uninstall (Raffi), `npm audit` live, dan advisori Electron.
+
+## Review build 22:51 (statis)
+
+Build: `dist\NotchWindows-Setup-1.0.0.exe`, SHA256 `c85f7574…dbc21d` (cocok dengan yang diberikan). Commit `50a062a` di `fix/akses-file-dan-otp`, belum di-push. Halaman dimuat lewat `app://notch` (`src/main/appProtocol.js`), fuse `GrantFileProtocolExtraPrivileges` tetap Disabled.
+
+**Keputusan keamanan: layak.** Protokol `app://` aman: traversal ditolak, hak istimewa skema minimal, CSP tetap berlaku, dan navigasi ke skema lain diblokir. Temuan flag debug (poin 3) risikonya rendah dan tidak memblokir. **Siap push: belum.** Dua hal dari 22:40 masih terbuka: `screenshots/4-gmail.png` perlu ditinjau manusia, dan `QA-REPORT.md` berubah di working tree belum di-commit.
+
+| No | Poin | Hasil | Bukti |
+|----|------|-------|-------|
+| 1 | Path traversal `appProtocol.js` | **Lulus** | URL harus `app:` dengan host `notch`. Path didekode satu kali, lalu ditolak bila mengandung `\`, `:`, atau NUL. `path.resolve` dicek ulang: hasil harus berada di `src/renderer/` atau `assets/`, dan ekstensi harus ada di daftar. Uji 35/35 (`test/app.test.js:540-554`). Ditolak: `../`, `%2e%2e`, `%2e%2e%2f`, `%252e%252e` (tetap literal), `%5C` dan `\`, `C:/`, `:ads`, `src/main/`, `node_modules/`, `dist/`, `file://`, `https://`, dan `src/renderer/%2e%2e/main/main.js`. Diizinkan: `index.html`, `style.css`, `kaaba.webp`. |
+| 1b | Symlink | **Tidak diperiksa dengan `realpath`** | Dalam paket asar tidak ada symlink. Risiko rendah: menyiapkan symlink butuh tulis ke folder aplikasi, yang sudah berarti hak user yang sama. |
+| 1c | MIME | **Lulus** | Tipe tetap per ekstensi dan `x-content-type-options: nosniff`. SVG ada di daftar, tetapi tidak ada SVG di folder yang dilayani (`assets/`: `icon.png`, `kaaba.webp`; `src/renderer/`: html, js, css). |
+| 1d | Skema privileged | **Lulus (minimal)** | `registerSchemesAsPrivileged`: hanya `standard: true, secure: true` (`main.js:52`). Tidak ada `supportFetchAPI`, `corsEnabled`, atau `bypassCSP`. |
+| 1e | CSP untuk `app://` | **Lulus** | Meta CSP di `index.html:5` berlaku untuk dokumen `app://` karena tidak di-bypass. |
+| 2 | Navigasi dan `window.open` | **Lulus** | `setWindowOpenHandler` → `deny` (`main.js:189`). `will-navigate` → `preventDefault` (`main.js:190`). Semua permission ditolak (`main.js:474-475`). `frame-src` dan `child-src` `'none'`, jadi subframe ke skema lain tidak bisa dimuat. Pemeriksa pengirim IPC (`main.js:326`) cocok dengan `rendererUrl` = `app://notch/src/renderer/index.html`. |
+| 4 | Diff `50a062a` dan pindai secret | **Lulus** | Baris tambahan: 0 cocok (GOCSPX, ya29., 1//, client ID, PEM, nilai client_secret atau refresh_token, path user, nama pribadi). HEAD: hanya nama pola di dokumen review. |
+
+### Poin 3: `e2e:packaged` dan flag debug
+
+**Fakta dari kode:**
+- `scripts/e2e-packaged.js:39` mengganti nama salinan paket menjadi `electron.exe`, lalu menjalankannya dengan `--remote-debugging-port` (baris 43) dan `NOTCH_DATA_DIR` (baris 43).
+- Guard `app.isPackaged && debugRequested` (`main.js:459`) dan pengabaian `NOTCH_DATA_DIR` (`main.js:21`) bergantung pada `app.isPackaged`. Salinan dengan nama itu menjalankan debug port dan memakai `NOTCH_DATA_DIR`, jadi guard tidak aktif. Sesuai temuan Naufal.
+- Mekanisme internal `app.isPackaged` di Electron tidak bisa saya verifikasi offline. Yang saya verifikasi: pola nama di skrip dan konfirmasi dari skrip itu sendiri.
+
+**Penilaian risiko: rendah (defense-in-depth), tidak memblokir rilis.** Penyerang perlu eksekusi kode sebagai user yang sama. Dengan hak itu, DPAPI sudah bisa didekripsi (per-user), dan berkas data bisa dibaca langsung. Guard ini melindungi dari kesalahan dan dari penyerang tanpa hak user, bukan dari penyerang dengan hak user. Dampak salinan: CDP ke renderer memberi akses ke `window.notch` (`init`, `gmail:logout`, `gmail:setClient`). Token tetap di proses utama, jadi tidak terbaca dari renderer. `NOTCH_DATA_DIR` membuat salinan memakai data sendiri.
+
+**Mitigasi proporsional (pilihan untuk Naufal):**
+- **(a) Guard tidak bergantung nama exe:** anggap paket bila `app.isPackaged || fs.existsSync(path.join(process.resourcesPath, 'app.asar'))`. Salinan dengan nama apa pun tetap punya `app.asar`, jadi guard aktif. Dev (`electron .`) tidak punya `app.asar` di `resourcesPath`. Dipakai untuk `testDataDir` dan guard debug. Perlu diuji ulang di dev dan rilis.
+- **(b) Fuse:** `EnableNodeCliInspectArguments`, `RunAsNode`, dan `EnableNodeOptionsEnvironmentVariable` sudah Disabled (dibaca dari exe pada 22:40). Ini menutup `--inspect` dan `ELECTRON_RUN_AS_NODE`, tetapi tidak menutup `--remote-debugging-port` (switch Chromium). `OnlyLoadAppFromAsar` Enabled tidak mencegah salinan dengan asar sendiri.
+- **(c) `e2e-packaged`:** setelah (a), skrip ini tidak bisa lagi memakai rename. Pilihan: (i) uji CDP dijalankan pada build uji yang ditandai terpisah, bukan rilis; atau (ii) uji port debug tetap di e2e rilis (exit 1, sudah ada), dan uji layout dan IPC dipindah ke mode dev yang sudah 60/60.
+
+### Catatan lain
+
+- Metadata author commit memuat alamat email pribadi. Itu bukan secret, tetapi keputusan ada di pemilik repo sebelum push.
+
+### Belum dicek
+
+- Runtime build 22:51 (Nadin).
+- Isi installer tidak diekstrak (tanpa 7z).
+- Uninstall (Raffi), `npm audit` live, dan advisori Electron.

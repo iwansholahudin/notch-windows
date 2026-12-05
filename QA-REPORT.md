@@ -267,3 +267,75 @@ Catatan yang tidak memblokir:
 ### Catatan
 - Upgrade terpasang, tidak di-uninstall.
 - Edge masih membuka video YouTube (tidak terkait uji ini).
+
+---
+
+## Gmail asli (build 19:57, uji hanya baca)
+
+Aturan privasi: tidak ada isi, subjek, atau alamat email pengguna yang disalin ke laporan ini. Hanya angka dan lulus/gagal.
+
+| # | Uji | Hasil | Catatan |
+|---|---|---|---|
+| 1 | Jumlah belum dibaca dibanding Inbox Gmail web | **Belum bisa dibandingkan** | Edge profil Work di PC ini tidak login Gmail (halaman menampilkan "Sign in"). Browser OpenBot juga belum login. Panel: 68 belum dibaca. |
+| 2 | Daftar singkat dan penyamaran | **Sebagian lulus** | Panel menampilkan 8 item dari 68 belum dibaca. Tidak ada angka mirip kode utuh di subjek yang terlihat. Isi email tidak dibuka. |
+| 3 | Badge dan hitungan OTP | **Perlu verifikasi** | Panel: 4 OTP, 0 dari Spam. Dari 4 item ber-badge OTP, 1 subjeknya jelas kode verifikasi; 3 lainnya tampak notifikasi/promo. Perlu cek isi email di Gmail web untuk memastikan bukan false positive. |
+| 4 | Polling 2 menit | **Lulus** | Hitungan 68 tetap pada pemeriksaan 22:25, 22:26, 22:28, dan 22:29 (panel dipin sementara). Tidak ada email baru yang masuk selama polling. Tidak ada OTP yang dipicu. |
+| 5 | Restart aplikasi | **Lulus** | Setelah proses dihentikan dan dijalankan ulang, tombol Gmail tetap menampilkan "68 belum dibaca" tanpa login ulang. |
+
+Catatan tambahan:
+- Raffi mengubah autostart di Pengaturan selama uji. Panel sempat pindah ke Pengaturan lalu kembali ke Gmail. Polling diulang setelahnya.
+- Pin panel dipakai sementara untuk polling lalu dilepas.
+- Saat uji, dua kali panel tertutup walaupun kursor di dalam area panel. Penyebabnya belum terbukti; pada pembacaan berikutnya panel terbuka lagi.
+
+### Keputusan
+
+**BELUM LAYAK RILIS untuk bagian Gmail asli.** Dua hal belum terbukti: angka belum dibaca belum dibanding dengan Inbox web, dan badge OTP perlu dipastikan karena 3 dari 4 subjek tampak bukan kode verifikasi. Hal lain (koneksi tetap setelah restart, polling stabil, tidak ada kebocoran kode di subjek) sudah lulus.
+
+Unblock: login ke Gmail di Edge profil Work di PC ini (atau di browser OpenBot), lalu uji 1 dan 3 diulang.
+
+---
+
+## Build 22:40 (upgrade senyap di atas 19:57)
+
+Installer: `dist\NotchWindows-Setup-1.0.0.exe`, SHA256 `0935f5a905c7d8e02d11e5231313f3835667737a02a2dd48ad0c5c74d9671a58` (cocok). Dipasang dengan `/S` sebagai upgrade, tanpa uninstall. Token Gmail (`gmail.dat`) tetap ada.
+
+| # | Uji | Hasil | Catatan |
+|---|---|---|---|
+| 1 | Gmail tetap terhubung, angka utama dibanding Inbox web | **Tidak bisa diuji** | Panel terbuka, tetapi pohon UI renderer hanya berisi dokumen `chrome-error`. Tab Gmail tidak bisa dibaca atau diklik. Layar menampilkan teks panel terpotong di kiri dan kanan. |
+| 2 | Jumlah badge OTP, 3 badge salah sudah hilang | **Tidak bisa diuji** | Sama seperti uji 1. |
+| 3 | Smoke test panel, pill, hover, klik tembus, catatan | **Sebagian** | Pill dan panel terbuka saat hover. Catatan tampil di panel. Klik tembus dan tab lain belum diuji karena pohon UI kosong. |
+| 4 | `npm test` | **Lulus** | 34/34 (`node --test`). |
+| 4 | `node scripts\e2e.js` | **Lulus** | 76/76, exit 0. Termasuk CSP `frame-src 'none'`, fuse akses file, dan uninstall-cleanup di folder data uji (token asli tidak tersentuh). |
+
+### Keputusan
+
+**BELUM LAYAK RILIS.** Uji Gmail asli dan badge OTP tidak bisa dilakukan di build ini, dan panel tampil dengan tata letak terpotong. Uji otomatis lulus semua.
+
+Unblock: Naufal cek apakah renderer build 22:40 kehilangan aksesibilitas (pohon UI hanya berisi `chrome-error`) dan kenapa tata letak panel terpotong. Setelah itu, uji 1–3 diulang.
+
+---
+
+## Build 22:51 (upgrade senyap di atas 19:57)
+
+Installer: `dist\NotchWindows-Setup-1.0.0.exe`, SHA256 `c85f7574d4ebd1423d9bd68430c1ac02ac4d01e333950a4318af2f6a41dbc21d` (cocok). Dipasang dengan `/S` sebagai upgrade, tanpa uninstall. Token Gmail (`gmail.dat`) tetap ada.
+
+| # | Uji | Hasil | Catatan |
+|---|---|---|---|
+| 1 | Pohon UIA renderer berisi panel, bukan chrome-error, tanpa teks terpotong | **Lulus** | Dokumen `app://notch/src/renderer/index.html`, 11 elemen panel. Teks tidak terpotong di pill dan panel (uji packaged: 13/13). |
+| 2 | Gmail tetap terhubung, angka utama | **Lulus** | Tombol Gmail 66 belum dibaca, sama dengan angka pengguna (23:05). Tidak login ulang. Dibanding Inbox web: angka cocok dengan angka pengguna. |
+| 3 | Badge OTP, 3 badge palsu hilang | **Lulus** | Sebelumnya 4 OTP (0 dari Spam). Sekarang 1 OTP. Satu-satunya badge adalah email kode verifikasi asli. Tidak ada kode utuh yang tampil. |
+| 4a | Hover pill dan panel | **Lulus** | Hover membuka panel; kursor pergi kembali ke pill. |
+| 4b | Hover tab | **Sebagian** | Tab diklik (Gmail, Musik, Catatan, Salat). Uji hover tab 20 percobaan tidak diulang. |
+| 4c | Klik tembus dan lintasan | **Lulus** | `probe-pill.ps1`: klik tembus 7/7, lintasan cepat 5/5 tetap pill, panel terbuka saat kursor diam di tepi. |
+| 4d | Catatan tetap ada | **Lulus** | Catatan uji QA dari sebelumnya masih ada. |
+| 4e | Musik | **Lulus** | Tab tampil dengan status "Tidak ada lagu" (tidak ada sumber media aktif). |
+| 4f | Salat dengan latar Ka'bah | **Lulus** | Latar dan jadwal tampil. Pill: "menuju Subuh" dengan hitung mundur. |
+| 5a | `npm test` | **Lulus** | 35/35. |
+| 5b | `node scripts\e2e.js` | **Lulus** | 77/77, exit 0. |
+| 5c | `node scripts\e2e-packaged.js` | **Lulus** | 13/13, exit 0. |
+
+### Keputusan
+
+**LAYAK RILIS, dengan catatan.** Gmail, badge OTP, tata letak, dan semua uji otomatis lulus. Catatan:
+- Hover tab 20 percobaan belum diulang. Tidak memblokir rilis, tetapi perlu diuji sebelum rilis berikutnya.
+- Taskbar di atas dan multi-monitor belum diuji (layar tunggal).

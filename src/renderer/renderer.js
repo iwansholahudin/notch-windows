@@ -423,11 +423,15 @@ function mailItem(m) {
 
 function onGmail(g) {
   const s = g.summary;
-  const count = s ? s.count : 0;
-  $('mail-count').textContent = !g.connected ? 'Gmail belum terhubung' : s ? `${count} belum dibaca` : 'Memeriksa…';
+  const spam = s ? s.spamOtpCount : 0;
+  const count = s ? s.count + spam : 0; // badge tab = percakapan INBOX + OTP dari Spam
+  $('mail-count').textContent = !g.connected
+    ? 'Gmail belum terhubung'
+    : s ? `${s.count} belum dibaca${spam ? ` · +${spam} OTP dari Spam` : ''}` : 'Memeriksa…';
+  $('mail-count').title = $('mail-count').textContent;
   $('mail-sub').textContent = !g.connected
     ? 'Buka ⚙ untuk memasukkan Client ID dan menghubungkan.'
-    : s ? `${s.otpCount} OTP (${s.spamOtpCount} dari Spam) · diperiksa ${timeText(s.checked)}` : '';
+    : s ? `${s.otpCount} OTP · diperiksa ${timeText(s.checked)}` : '';
   $('mail-error').hidden = !g.error;
   $('mail-error').textContent = g.error || '';
   $('mail-list').replaceChildren(...(s ? s.items.map(mailItem) : []));

@@ -205,9 +205,9 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
     const body = full ? extractText(full.payload) : '';
     const snippet = stripHtml(data.snippet || '');
     const otp = isOtp(subject, body, header('from'), snippet);
-    // Disamarkan penuh juga bila kata kunci hanya ada di isi atau cuplikan, walau tidak dihitung OTP (N12):
-    // pengecualian nomor referensi tidak boleh membocorkan kode.
-    const hide = otp || hasKeyword(body) || hasKeyword(snippet);
+    // Penyamaran terpisah dari badge: email berkata kunci di mana pun disamarkan penuh (N10, N12),
+    // walau tidak diberi badge OTP.
+    const hide = otp || [subject, header('from'), snippet, body].some((t) => hasKeyword(t));
     const summary = {
       from: maskCodes(header('from'), hide).slice(0, 120),
       subject: maskCodes(subject, hide).slice(0, 100) || '(tanpa subjek)',
@@ -227,7 +227,8 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
     return out.filter((m) => m && !m.trash);
   }
 
-  // Jumlah = belum dibaca di INBOX + email OTP belum dibaca di SPAM. TRASH tidak dihitung.
+  // Angka utama = percakapan (thread) belum dibaca di INBOX, seperti Gmail web. Email OTP belum dibaca
+  // di SPAM dihitung terpisah. TRASH tidak dihitung.
   async function summary(listSize = 8) {
     const label = await api('/labels/INBOX');
     const inboxIds = await listIds('INBOX', 30);
@@ -244,7 +245,7 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
     return {
       // Id saja (tanpa isi/kode), dipakai proses utama untuk mengenali email OTP baru.
       otpIds: [...cache].filter(([, m]) => m.otp && !m.trash).map(([id]) => id),
-      count: (label.messagesUnread || 0) + spamOtp.length,
+      count: label.threadsUnread || 0,
       otpCount: spamOtp.length + inbox.filter((m) => m.otp).length,
       spamOtpCount: spamOtp.length,
       items,

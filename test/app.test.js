@@ -175,7 +175,8 @@ function fakeGoogle({ inbox, spam, mails, seen }) {
     const u = new URL(url);
     if (u.pathname === '/token') return json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 });
     if (u.pathname === '/revoke') return json({});
-    if (u.pathname.endsWith('/labels/INBOX')) return json({ messagesUnread: inbox.length });
+    // thread = bagian sebelum '-' pada id (i1-a, i1-b, i1-c = satu percakapan)
+    if (u.pathname.endsWith('/labels/INBOX')) return json({ messagesUnread: inbox.length, threadsUnread: new Set(inbox.map((id) => id.split('-')[0])).size });
     if (u.pathname.endsWith('/messages')) {
       let ids = u.searchParams.getAll('labelIds').includes('SPAM') ? spam : inbox;
       // Tiru pencarian Gmail: cocok bila kata kunci ada di subjek atau isi.
@@ -216,7 +217,7 @@ test('hitungan Gmail: INBOX + OTP di Spam; Spam biasa dan Trash tidak dihitung',
     })
   });
   const s = await gmail.summary();
-  assert.equal(s.count, 3);
+  assert.equal(s.count, 2); // dua percakapan INBOX; OTP Spam dihitung terpisah
   assert.equal(s.otpCount, 2);
   assert.equal(s.spamOtpCount, 1);
   assert.equal(s.items.length, 3);
@@ -259,7 +260,7 @@ test('kebocoran OTP: tidak ada kode di subjek atau pengirim yang tampil (tabel u
     ['Your code is AB12CD', true],
     ['Diskon 50% hari ini', false],
     ['Invoice INV-449920, Pesanan #88213', false],
-    ['Use promo code 55501', true], // ada kata kunci di subjek: disamarkan penuh
+    ['Use promo code 55501', false], // kode promo bukan OTP (tetap disamarkan, lihat uji pemisahan)
     ['771204 untuk masuk', false] // tanpa kata kunci: tidak dihitung OTP, tetapi 6 digit tetap disamarkan
   ];
   for (const [subject, otp] of cases) {
@@ -420,10 +421,10 @@ test('N10 dan N11: kode mirip tahun/tanggal dan PIN dianggap OTP dan disamarkan 
     ['Your passcode 1999', '1999'],
     ['Kode akses 202401', '202401'],
     ['Kode keamanan 4821', '4821'],
-    ['Akun Anda 2024', '2024', 'Kode verifikasi ada di judul'] // kata kunci hanya di cuplikan
+    ['Akun Anda 2024', '2024', 'Kode verifikasi ada di judul'] // kata kunci hanya di isi: disamarkan, tanpa badge
   ]) {
     const item = await listed(subject, body);
-    assert.equal(item.otp, true, subject);
+    assert.equal(item.otp, subject !== 'Akun Anda 2024', subject);
     assert.ok(!item.subject.includes(secret), `${subject} -> ${item.subject}`);
   }
 });
@@ -446,8 +447,8 @@ test('nomor referensi tetap terbaca di email tanpa kata kunci, disamarkan di ema
   assert.equal((await listed('Untuk Anda 123456')).subject, 'Untuk Anda ••••');
   for (const subject of ['Kode verifikasi Order #123456', 'Your PIN for invoice 654321', 'Kode pesanan: No. 1234567']) {
     const item = await listed(subject);
-    assert.equal(item.otp, true, subject);
-    assert.ok(!/\d{4}/.test(item.subject), `${subject} -> ${item.subject}`);
+    assert.equal(item.otp, false, subject); // nomor referensi bukan kode OTP
+    assert.ok(!/\d{4}/.test(item.subject), `${subject} -> ${item.subject}`); // tetapi tetap disamarkan
   }
 });
 
@@ -466,4 +467,69 @@ test('N12: kata kunci hanya di isi atau cuplikan menyamarkan subjek dan pengirim
     const [item] = (await gmail.summary()).items;
     assert.ok(!/\d{4}/.test(`${item.subject} ${item.from}`), `${body} | ${snippet} -> ${item.subject}`);
   }
+});
+
+test('badge OTP hanya bila kode dekat kata kunci', () => {
+  for (const [subject, body] of [
+    ['Info', 'Your code is 482913'],
+    ['Info', 'kode: 1234'],
+    ['Info', 'kode:1234'],
+    ['Info', '482913 adalah kode Anda'],
+    ['PIN Anda 4821', ''],
+    ['Kode login 2024', ''],
+    ['G-771204 is your Google verification code', ''],
+    ['Info', 'Kode OTP: G-987654'],
+    ['Security code', 'Enter 12 34 56'],
+    ['Info', 'Your verification code is AB12CD'],
+    ['Verifikasi akun', 'Halo,\n\nBerikut yang Anda minta untuk menyelesaikan proses masuk tadi.\n\n482913\n\nAbaikan bila bukan Anda.'],
+    ['Info', 'Use this code to finish signing in:\n\n590123']
+  ]) assert.ok(isOtp(subject, body), `${subject} | ${body}`);
+});
+
+test('bukan OTP: notifikasi keamanan, newsletter, promo, dan angka yang jauh dari kata kunci', () => {
+  for (const [subject, body] of [
+    ['Peringatan keamanan', 'Login baru terdeteksi pada akun Anda tanggal 5 Desember 2026 pukul 19:15.'],
+    ['Verifikasi email Anda', 'Klik tombol di bawah. Jl. Contoh No. 12, Jakarta 12950. © 2026'],
+    ['Security alert', 'New sign-in on Windows. Please verify it was you. Case 884211.'],
+    ['Newsletter mingguan', 'Verify your subscription preferences. Our 2026 report has 12500 readers.'],
+    ['Verify now', 'Over 250000 people joined us this year, and the offer ends soon.'],
+    ['Kode promo HEMAT50', ''],
+    ['Info', 'Gunakan kode promo HEMAT50 hari ini'],
+    ['Diskon 12.12', 'Diskon besar, pakai kode HEMAT50'],
+    ['Voucher untukmu', 'kode voucher: 12345678'],
+    ['Info', 'Kode pos 16412'],
+    ['Kode etik baru', 'Berlaku sejak 2026.'],
+    ['Info', 'Verifikasi data. Nomor pelanggan 55667788'],
+    ['Info', 'code of conduct updated, see section four of the handbook published for staff in 2025']
+  ]) assert.equal(isOtp(subject, body), false, `${subject} | ${body}`);
+});
+
+test('deteksi dan penyamaran terpisah: email berkata kunci tanpa badge tetap disamarkan', async () => {
+  for (const [subject, body] of [
+    ['Use promo code 55501', 'Halo'],
+    ['Kode promo 2026', 'Halo'],
+    ['Peringatan 884211', 'Please verify it was you.'],
+    ['Newsletter 2026', 'Verify your preferences']
+  ]) {
+    const item = await listed(subject, body);
+    assert.equal(item.otp, false, subject);
+    assert.ok(!/\d{4}/.test(item.subject), `${subject} -> ${item.subject}`);
+  }
+});
+
+test('kode di HTML tetap terdeteksi', () => {
+  const data = Buffer.from('<div>Verify your account.</div><div style="font-size:30px"><b>482913</b></div>').toString('base64url');
+  assert.ok(isOtp('Verification', extractText({ mimeType: 'text/html', body: { data } })));
+});
+
+test('thread berisi 3 pesan belum dibaca dihitung 1', async () => {
+  const gmail = createGmail({
+    store: memoryStore({ clientId: 'c', refreshToken: 'R' }),
+    openBrowser: async () => {},
+    fetchImpl: fakeGoogle({ seen: [], inbox: ['t1-a', 't1-b', 't1-c'], spam: [], mails: { 't1-a': ['Rapat', 'a'], 't1-b': ['Re: Rapat', 'b'], 't1-c': ['Re: Rapat', 'c'] } })
+  });
+  const s = await gmail.summary();
+  assert.equal(s.count, 1);
+  assert.equal(s.spamOtpCount, 0);
+  assert.equal(s.items.length, 3);
 });

@@ -112,7 +112,8 @@ Jangan kirim Client Secret lewat chat atau file teks.
 - Gmail dengan akun Google asli belum diuji (hanya dengan tiruan) dan memerlukan Client ID milik pengguna.
 - Taskbar di atas dan multi-monitor belum diuji.
 - Installer tidak bertanda tangan digital; SmartScreen bisa memperingatkan dan Smart App Control bisa memblokir.
-- Email berkata kunci di subjek/pengirim/cuplikan (mis. "kode promo 2026", "verifikasi pesanan 12345678", "PIN") dihitung OTP, termasuk di Spam.
+- Badge OTP berbasis kedekatan: kode yang jauh dari kata kunci bisa tidak diberi badge (tetap disamarkan, dan bila di Spam tidak dihitung).
+- Angka utama Gmail = thread belum dibaca di INBOX; belum dicocokkan ulang dengan Gmail web (bila tab kategori aktif, angka web bisa berbeda).
 - Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
 - Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
 - Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.

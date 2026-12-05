@@ -9,7 +9,15 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const release = process.argv[2];
-const exe = require(path.join(root, 'node_modules', 'electron'));
+const { flipFuses, FuseVersion, FuseV1Options } = require(path.join(root, 'node_modules', '@electron', 'fuses'));
+const { pathToFileURL } = require('node:url');
+// Uji dev memakai salinan Electron dengan fuse yang sama seperti build rilis (akses file:// tambahan mati).
+const electronCopy = fs.mkdtempSync(path.join(os.tmpdir(), 'notch-electron-'));
+const exe = path.join(electronCopy, 'electron.exe');
+async function prepareElectron() {
+  fs.cpSync(path.dirname(require(path.join(root, 'node_modules', 'electron'))), electronCopy, { recursive: true });
+  await flipFuses(exe, { version: FuseVersion.V1, [FuseV1Options.GrantFileProtocolExtraPrivileges]: false });
+}
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'notch-e2e-'));
 const shots = path.join(root, 'test-output', 'dev');
 const PORT = Number(process.env.NOTCH_TEST_PORT) || 9333;
@@ -73,6 +81,7 @@ const check = (name, ok, detail = '') => {
 
 (async () => {
   fs.mkdirSync(shots, { recursive: true });
+  await prepareElectron();
   let child = launch();
   try {
     let page = await connect();
@@ -94,7 +103,8 @@ const check = (name, ok, detail = '') => {
     const prayer = await page.run('window.notch.init().then(s => ({ city: s.prayer.city, source: s.prayer.source, times: s.prayer.today.map(t => t.name + " " + new Date(t.time).toTimeString().slice(0,5)).join(", ") }))');
     check('jadwal salat terhitung', prayer.times.includes('Subuh'), `${prayer.source}; ${prayer.times}`);
     check('latar Kaabah termuat', await page.run('new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); i.src = "../../assets/kaaba.webp"; })'));
-    check('renderer terisolasi', await page.run('typeof require === "undefined" && typeof process === "undefined" && localStorage.length === 0'));
+    check('renderer terisolasi', await page.run('typeof require === "undefined" && typeof process === "undefined"'));
+    check('penyimpanan web di file:// ditolak (fuse mati)', await page.run('(() => { try { localStorage.length; return false; } catch (e) { return e.name === "SecurityError"; } })()'));
     check('perintah media tak dikenal ditolak', await page.run('window.notch.mediaCommand("stop").then(() => false, () => true)'));
 
     await page.run('document.querySelector("[data-view=notes]").click(); document.getElementById("note-new").click()');
@@ -116,6 +126,12 @@ const check = (name, ok, detail = '') => {
     await page.run('document.querySelector("[data-view=mail]").click()');
     await sleep(300);
     await page.shot('5-gmail');
+    const mail = (spam) => page.run(`(() => { onGmail({ connected: true, clientId: '', hasSecret: false, busy: false, error: null, summary: { count: 66, otpCount: ${spam}, spamOtpCount: ${spam}, checked: Date.now(), items: [] } });
+      const el = document.getElementById('mail-count'); return { text: el.textContent, badge: document.getElementById('tab-mail').textContent, fits: el.scrollWidth <= el.clientWidth }; })()`);
+    const withSpam = await mail(1);
+    check('Gmail: OTP dari Spam ditampilkan terpisah, badge = jumlah keduanya', withSpam.text === '66 belum dibaca · +1 OTP dari Spam' && withSpam.badge === '67' && withSpam.fits, JSON.stringify(withSpam));
+    const without = await mail(0);
+    check('Gmail: tanpa OTP Spam hanya angka utama', without.text === '66 belum dibaca' && without.badge === '66', JSON.stringify(without));
     await page.run('document.querySelector("[data-view=settings]").click()');
     await sleep(300);
     await page.shot('6-pengaturan');
@@ -391,6 +407,40 @@ const check = (name, ok, detail = '') => {
     await page.run('document.querySelector("[data-view=notes]").click(); document.getElementById("note-delete").click(); document.getElementById("note-delete").click()');
     await sleep(800);
     check('catatan dihapus', (await page.run('window.notch.notes.list()')).length === 0);
+
+    // ---------- Uji negatif: berkas lain tidak boleh terbaca ----------
+    const marker = path.join(dataDir, 'penanda.txt');
+    fs.writeFileSync(marker, 'penanda-rahasia-uji');
+    const target = JSON.stringify(pathToFileURL(marker).href);
+    // Hasil: 'terbaca: …' bila isinya bisa diambil, selain itu 'ditolak'.
+    const viaFrame = (tag) => page.run(`new Promise((done) => {
+      const f = document.createElement('${tag}');
+      const read = () => { let text = ''; try { text = f.contentDocument?.body?.innerText || ''; } catch {} done(text.includes('penanda') ? 'terbaca: ' + text.trim() : 'ditolak'); };
+      f.onload = read; f.onerror = read;
+      f[${JSON.stringify(tag)} === 'object' ? 'data' : 'src'] = ${target};
+      document.body.append(f);
+      setTimeout(() => { read(); f.remove(); }, 2000);
+    })`);
+    const viaFetch = () => page.run(`fetch(${target}).then((r) => r.text(), () => 'ditolak').then((t) => (t.includes('penanda') ? 'terbaca' : 'ditolak'))`);
+    const csp = await page.run('document.querySelector("meta[http-equiv]").content');
+    check("CSP memuat frame-src 'none' dan child-src 'none'", csp.includes("frame-src 'none'") && csp.includes("child-src 'none'"));
+    await page.run('window.__violations = []; document.addEventListener("securitypolicyviolation", (e) => __violations.push(e.violatedDirective))');
+    for (const tag of ['iframe', 'frame', 'object']) {
+      const result = await viaFrame(tag);
+      check(`${tag} ke berkas lain ditolak`, result === 'ditolak', result);
+    }
+    check('iframe diblokir oleh CSP frame-src', (await page.run('__violations')).includes('frame-src'), (await page.run('__violations.join(",")')));
+    check('fetch file:// ke berkas lain ditolak', (await viaFetch()) === 'ditolak');
+    // Lapis fuse diuji sendiri: CSP dimatikan lewat DevTools, berkas tetap tidak boleh terbaca.
+    await page.send('Page.enable');
+    await page.send('Page.setBypassCSP', { enabled: true });
+    await page.send('Page.reload');
+    await sleep(2500);
+    const bare = [await viaFrame('iframe'), await viaFetch()];
+    check('tanpa CSP pun iframe dan fetch berkas lain ditolak (fuse)', bare.every((r) => r === 'ditolak'), bare.join(', '));
+    await page.send('Page.setBypassCSP', { enabled: false });
+    await page.send('Page.reload');
+    await sleep(2500);
     await page.run('document.getElementById("close").click()');
     await sleep(500);
     check('panel menciut kembali', await page.run('document.body.dataset.mode === "pill"'));
@@ -449,7 +499,12 @@ const check = (name, ok, detail = '') => {
     }
   }
   fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.rmSync(electronCopy, { recursive: true, force: true });
   if (release) {
+    const { getCurrentFuseWire } = require(path.join(root, 'node_modules', '@electron', 'fuses'));
+    const wire = await getCurrentFuseWire(release);
+    // 48 = '0' (Disabled), 49 = '1' (Enabled)
+    check('fuse GrantFileProtocolExtraPrivileges di exe rilis: Disabled', wire[FuseV1Options.GrantFileProtocolExtraPrivileges] === 48, String(wire[FuseV1Options.GrantFileProtocolExtraPrivileges]));
     // Tanpa NOTCH_DATA_DIR maupun dengan, build rilis harus keluar tanpa membuka port.
     for (const env of [process.env, { ...process.env, NOTCH_DATA_DIR: os.tmpdir() }]) {
       const app = spawn(release, [`--remote-debugging-port=${PORT + 1}`], { env, stdio: 'ignore' });

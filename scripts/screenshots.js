@@ -88,7 +88,7 @@ const AUDIT = `(() => {
       await shot('3-musik');
     } else console.log('3-musik DILEWATI: sesi media aktif bukan pemutar uji');
 
-    await page.run(`onGmail({ connected: true, clientId: '', hasSecret: false, busy: false, error: null, summary: { count: 7, otpCount: 2, spamOtpCount: 1, checked: Date.now(), items: [
+    await page.run(`onGmail({ connected: true, clientId: '', hasSecret: false, busy: false, error: null, summary: { count: 66, otpCount: 2, spamOtpCount: 1, checked: Date.now(), items: [
       { from: 'Bank Contoh <no-reply@contoh.test>', subject: 'Kode verifikasi Anda ••••', time: Date.now(), otp: true, spam: true },
       { from: 'Toko Contoh', subject: 'OTP masuk akun', time: Date.now() - 600000, otp: true },
       { from: 'Rekan Contoh', subject: 'Jadwal rapat diperbarui untuk minggu depan', time: Date.now() - 3600000, otp: false },

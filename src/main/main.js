@@ -1,8 +1,8 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Notification, Tray, Menu, nativeImage, session } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Notification, Tray, Menu, nativeImage, session, protocol } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { pathToFileURL } = require('node:url');
+const appProtocol = require('./appProtocol');
 const prayer = require('./prayer');
 const location = require('./location');
 const { settingsStore, migrateSettings, notesStore, encryptedFile } = require('./store');
@@ -48,8 +48,8 @@ let gmailGeneration = 0;
 const notified = new Set();
 
 const dataFile = (name) => path.join(app.getPath('userData'), name);
-const rendererFile = path.join(__dirname, '..', 'renderer', 'index.html');
-const rendererUrl = pathToFileURL(rendererFile).href;
+const rendererUrl = appProtocol.PAGE_URL;
+protocol.registerSchemesAsPrivileged([{ scheme: appProtocol.SCHEME, privileges: { standard: true, secure: true } }]);
 
 function send(channel, value) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, value);
@@ -188,7 +188,7 @@ function createWindow() {
   win.setAlwaysOnTop(true, 'screen-saver');
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
-  win.loadFile(rendererFile);
+  win.loadURL(rendererUrl);
   screen.on('display-metrics-changed', () => {
     win.setBounds(bounds(mode));
     shapeWindow();
@@ -470,6 +470,7 @@ if (app.isPackaged && debugRequested) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
+    protocol.handle(appProtocol.SCHEME, (request) => appProtocol.serve(request, root));
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     settings = settingsStore(dataFile('settings.dat'), safeStorage);

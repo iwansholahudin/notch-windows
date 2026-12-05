@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const prayer = require('../src/main/prayer');
+const { resolveAppPath, PAGE_URL } = require('../src/main/appProtocol');
 const { createAutohide, triggerZone } = require('../src/main/autohide');
 const { seekCommand } = require('../src/main/media');
 const location = require('../src/main/location');
@@ -532,4 +533,23 @@ test('thread berisi 3 pesan belum dibaca dihitung 1', async () => {
   assert.equal(s.count, 1);
   assert.equal(s.spamOtpCount, 0);
   assert.equal(s.items.length, 3);
+});
+
+test('app:// hanya melayani folder UI dan aset', () => {
+  const base = path.resolve('C:/aplikasi/resources/app.asar');
+  assert.equal(resolveAppPath(PAGE_URL, base), path.join(base, 'src', 'renderer', 'index.html'));
+  assert.equal(resolveAppPath('app://notch/assets/kaaba.webp', base), path.join(base, 'assets', 'kaaba.webp'));
+  for (const url of [
+    'app://notch/package.json',
+    'app://notch/src/main/main.js',
+    'app://notch/src/renderer/..%2f..%2fpackage.json',
+    'app://notch/src/renderer/..%5c..%5c..%5crahasia.js',
+    'app://notch/assets/%2e%2e/%2e%2e/rahasia.png',
+    'app://notch/assets/C:/Windows/win.ini',
+    'app://notch/assets/a.txt',
+    'app://lain/src/renderer/index.html',
+    'file:///C:/Windows/win.ini',
+    'app://notch/%E0%A4%A',
+    'bukan url'
+  ]) assert.equal(resolveAppPath(url, base), null, url);
 });

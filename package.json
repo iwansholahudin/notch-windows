@@ -13,6 +13,7 @@
     "test": "node --test",
     "e2e": "node scripts/e2e.js",
     "e2e:media": "node scripts/e2e-media.js",
+    "e2e:packaged": "node scripts/e2e-packaged.js",
     "dist": "electron-builder --win nsis"
   },
   "build": {

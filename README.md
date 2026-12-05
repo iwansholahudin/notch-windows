@@ -54,6 +54,7 @@ npm run e2e        # uji asap mode dev (membuka jendela sebentar, memakai folder
                    # + cek build rilis: node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"
 npm run e2e:media  # uji panel musik dengan pemutar tiruan (jeda musik lain dulu)
 npm run dist       # installer di dist\
+npm run e2e:packaged # WAJIB setelah dist: menjalankan paket rilis (halaman termuat, teks tidak terpotong)
 npm run assets     # buat ulang ikon
 npx electron scripts/make-background.js   # latar salat (WebP 600x450) dari design\kaaba-3d-bg.png
 ```

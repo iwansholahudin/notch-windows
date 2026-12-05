@@ -76,7 +76,7 @@ Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontr
 - **MEDIA-1** Hanya izinkan perintah yang didefinisikan (play, pause, next, previous). Tolak perintah lain dari renderer.
 - **MEDIA-2** Metadata judul dan artis dari media session diperlakukan sebagai teks tidak tepercaya; tampilkan sebagai teks biasa.
 
-Catatan implementasi (akses berkas renderer): fuse `grantFileProtocolExtraPrivileges` dimatikan dan CSP memuat `frame-src 'none'; child-src 'none'`; renderer tidak boleh membaca berkas lain.
+Catatan implementasi (akses berkas renderer): fuse `grantFileProtocolExtraPrivileges` dimatikan dan CSP memuat `frame-src 'none'; child-src 'none'`; renderer tidak boleh membaca berkas lain. Halaman dimuat lewat `app://notch/` (`src/main/appProtocol.js`) yang hanya melayani `src/renderer` dan `assets`.
 
 Catatan implementasi (seek, bagian dari MEDIA-1):
 - Seek hanya menerima integer dari 0 sampai floor(durasi), dengan durasi dari helper (bukan dari renderer), dan hanya bila sumber mendukung seek (`seekCommand` di `src/main/media.js`).

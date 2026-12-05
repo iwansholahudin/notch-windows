@@ -103,8 +103,8 @@ const check = (name, ok, detail = '') => {
     const prayer = await page.run('window.notch.init().then(s => ({ city: s.prayer.city, source: s.prayer.source, times: s.prayer.today.map(t => t.name + " " + new Date(t.time).toTimeString().slice(0,5)).join(", ") }))');
     check('jadwal salat terhitung', prayer.times.includes('Subuh'), `${prayer.source}; ${prayer.times}`);
     check('latar Kaabah termuat', await page.run('new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); i.src = "../../assets/kaaba.webp"; })'));
-    check('renderer terisolasi', await page.run('typeof require === "undefined" && typeof process === "undefined"'));
-    check('penyimpanan web di file:// ditolak (fuse mati)', await page.run('(() => { try { localStorage.length; return false; } catch (e) { return e.name === "SecurityError"; } })()'));
+    check('renderer terisolasi', await page.run('typeof require === "undefined" && typeof process === "undefined" && localStorage.length === 0'));
+    check('halaman dimuat lewat app://', await page.run('location.href === "app://notch/src/renderer/index.html"'), await page.run('location.href'));
     check('perintah media tak dikenal ditolak', await page.run('window.notch.mediaCommand("stop").then(() => false, () => true)'));
 
     await page.run('document.querySelector("[data-view=notes]").click(); document.getElementById("note-new").click()');
@@ -429,6 +429,7 @@ const check = (name, ok, detail = '') => {
       const result = await viaFrame(tag);
       check(`${tag} ke berkas lain ditolak`, result === 'ditolak', result);
     }
+    await page.run('new Promise((done) => { const f = document.createElement("iframe"); f.src = location.href; document.body.append(f); setTimeout(() => { f.remove(); done(); }, 800); })');
     check('iframe diblokir oleh CSP frame-src', (await page.run('__violations')).includes('frame-src'), (await page.run('__violations.join(",")')));
     check('fetch file:// ke berkas lain ditolak', (await viaFetch()) === 'ditolak');
     // Lapis fuse diuji sendiri: CSP dimatikan lewat DevTools, berkas tetap tidak boleh terbaca.
@@ -437,7 +438,16 @@ const check = (name, ok, detail = '') => {
     await page.send('Page.reload');
     await sleep(2500);
     const bare = [await viaFrame('iframe'), await viaFetch()];
-    check('tanpa CSP pun iframe dan fetch berkas lain ditolak (fuse)', bare.every((r) => r === 'ditolak'), bare.join(', '));
+    check('tanpa CSP pun iframe dan fetch berkas lain ditolak', bare.every((r) => r === 'ditolak'), bare.join(', '));
+    // Skema app:// hanya melayani UI dan aset.
+    const served = await page.run(`Promise.all(['app://notch/package.json', 'app://notch/src/main/main.js', 'app://notch/src/renderer/..%2f..%2fpackage.json'].map((url) => new Promise((done) => {
+      const f = document.createElement('iframe');
+      f.onload = () => done(f.contentDocument?.body?.innerText || '');
+      f.src = url;
+      document.body.append(f);
+      setTimeout(() => done(f.contentDocument?.body?.innerText || ''), 2000);
+    })))`);
+    check('app:// menolak berkas di luar UI dan aset', served.every((t) => !/notch-windows|require\(/.test(t)), JSON.stringify(served));
     await page.send('Page.setBypassCSP', { enabled: false });
     await page.send('Page.reload');
     await sleep(2500);

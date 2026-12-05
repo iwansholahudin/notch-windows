@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+  <title>Notch Windows</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="hidden">
+  <button id="pill" type="button">
+    <span id="pill-text">—</span>
+  </button>
+
+  <main id="panel">
+    <!-- Latar panel salat: ganti gambarnya di style.css (.bg-layer.base). Lapisan tambahan = div .bg-layer baru
+         dengan data-depth (geser maks., px) dan data-tilt (miring maks., derajat). -->
+    <div id="prayer-bg" aria-hidden="true">
+      <div class="bg-layer base" data-depth="6" data-tilt="2"></div>
+    </div>
+    <nav>
+      <button type="button" data-view="prayer" class="active" title="Salat" aria-label="Salat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></button>
+      <button type="button" data-view="notes" title="Catatan" aria-label="Catatan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></button>
+      <button type="button" data-view="music" title="Musik" aria-label="Musik"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></button>
+      <button type="button" data-view="mail" title="Gmail" aria-label="Gmail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z"/><path d="m3 6 9 7 9-7"/></svg><span id="tab-mail" class="badge" hidden></span></button>
+      <button type="button" data-view="settings" title="Pengaturan" aria-label="Pengaturan"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg></button>
+      <button type="button" id="pin" title="Sematkan panel" aria-label="Sematkan panel" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg></button>
+      <button type="button" id="close" title="Ciutkan" aria-label="Ciutkan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </nav>
+
+    <div id="consent" role="dialog" aria-labelledby="consent-title" hidden>
+      <h2 id="consent-title">Deteksi lokasi untuk jadwal salat?</h2>
+      <p>Jika diizinkan, alamat IP Anda dikirim ke layanan pihak ketiga (ipwho.is, cadangan ipapi.co) untuk memperkirakan kota. Hanya IP yang dikirim.</p>
+      <div class="row">
+        <button type="button" id="consent-allow" class="primary">Izinkan</button>
+        <button type="button" id="consent-manual">Pilih kota manual</button>
+      </div>
+    </div>
+    <section id="view-prayer" class="view active">
+      <div id="countdown">--:--:--</div>
+      <div id="next-name">—</div>
+      <svg id="arc" viewBox="0 0 232 40" role="img" aria-label="Garis waktu salat hari ini"></svg>
+      <ol id="times"></ol>
+      <div id="city" class="muted"></div>
+    </section>
+
+    <section id="view-notes" class="view">
+      <aside>
+        <button type="button" id="note-new" class="primary">+ Baru</button>
+        <ul id="note-list"></ul>
+      </aside>
+      <div class="paper">
+        <textarea id="note-text" maxlength="20000" placeholder="Tulis di sini…" aria-label="Isi catatan"></textarea>
+        <div class="paper-bar">
+          <span id="note-status"></span>
+          <button type="button" id="note-delete">Hapus</button>
+          <button type="button" id="note-save" class="primary">Simpan</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-music" class="view">
+      <div id="music-bg"></div>
+      <div class="music-body">
+        <div id="cover"><img id="cover-img" alt="Sampul album" hidden><span id="cover-empty">♪</span></div>
+        <div class="music-info">
+          <h2 id="track-title">Tidak ada lagu</h2>
+          <div id="track-artist">Putar musik dari aplikasi apa pun.</div>
+          <div id="track-app" class="muted"></div>
+        </div>
+      </div>
+      <div id="seek" hidden>
+        <input type="range" id="progress" min="0" max="1" step="1" value="0" aria-label="Posisi lagu" disabled>
+        <div class="seek-times"><span id="elapsed"></span><span id="total"></span></div>
+      </div>
+      <div class="controls">
+        <button type="button" id="prev" aria-label="Sebelumnya">⏮</button>
+        <button type="button" id="toggle" aria-label="Putar atau jeda">▶</button>
+        <button type="button" id="next" aria-label="Berikutnya">⏭</button>
+      </div>
+    </section>
+
+    <section id="view-mail" class="view">
+      <header>
+        <h1 id="mail-count">—</h1>
+        <button type="button" id="mail-refresh" title="Segarkan" aria-label="Segarkan">↻</button>
+      </header>
+      <div id="mail-sub" class="muted"></div>
+      <div id="mail-error" class="error" hidden></div>
+      <ul id="mail-list"></ul>
+      <button type="button" id="mail-open">Buka Gmail</button>
+    </section>
+
+    <section id="view-settings" class="view">
+      <form id="settings-form">
+        <fieldset>
+          <legend>Jadwal salat</legend>
+          <label>Lokasi
+            <select id="loc-mode">
+              <option value="auto">Otomatis (IP)</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+          <p class="muted small">Mode otomatis mengirim alamat IP Anda ke layanan pihak ketiga (ipwho.is / ipapi.co) untuk memperkirakan kota.</p>
+          <label>Kota <select id="city-preset"></select></label>
+          <label>Nama <input id="loc-city" maxlength="60" required></label>
+          <div class="row">
+            <label>Lintang <input id="loc-lat" type="number" step="any" min="-66" max="66" required></label>
+            <label>Bujur <input id="loc-lon" type="number" step="any" min="-180" max="180" required></label>
+          </div>
+          <label class="check"><input type="checkbox" id="ihtiyat"> Tambah ihtiyat (pengaman menit)</label>
+          <label class="check"><input type="checkbox" id="notifications"> Notifikasi masuk waktu</label>
+          <label class="check"><input type="checkbox" id="autostart"> Jalankan saat Windows menyala</label>
+          <div class="row">
+            <button type="submit" class="primary">Simpan</button>
+            <button type="button" id="loc-forget">Hapus lokasi terdeteksi</button>
+          </div>
+          <div id="settings-status" class="muted" role="status"></div>
+        </fieldset>
+      </form>
+      <form id="gmail-form">
+        <fieldset>
+          <legend>Gmail (OAuth, hanya baca)</legend>
+          <label>Client ID <input id="client-id" maxlength="200" autocomplete="off" placeholder="…apps.googleusercontent.com"></label>
+          <label>Client Secret <input id="client-secret" type="password" maxlength="200" autocomplete="off"></label>
+          <p class="muted small">Disimpan terenkripsi di komputer ini. Langkah membuatnya ada di README.</p>
+          <div class="row">
+            <button type="submit">Simpan</button>
+            <button type="button" id="gmail-login" class="primary">Hubungkan</button>
+            <button type="button" id="gmail-logout">Keluar dari Gmail</button>
+          </div>
+          <div id="gmail-status" class="muted" role="status"></div>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

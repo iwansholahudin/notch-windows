@@ -1,0 +1,138 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body { font: 11px "Segoe UI Variable", "Segoe UI", sans-serif; color: #f6f7f8; user-select: none; }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid #ffffff22; background: #ffffff12; border-radius: 6px; padding: 2px 7px; }
+button:hover:not(:disabled) { background: #ffffff26; }
+button:disabled { opacity: .35; cursor: default; }
+button.primary { background: #d8b36a; border-color: #d8b36a; color: #15120a; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #e6c581; }
+:focus-visible { outline: 2px solid #9ccbff; outline-offset: -1px; }
+
+/* Pill diam: menempel di tepi atas, sudut atas rata */
+#pill { display: none; width: 100%; height: 30px; border: 1px solid #ffffff1f; border-top: 0; border-radius: 0 0 15px 15px; background: #111318f0;
+  align-items: center; justify-content: center; padding: 0 8px; white-space: nowrap; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#pill:hover:not(:disabled) { background: #111318; }
+body[data-mode="pill"] #pill { display: flex; }
+body:not([data-mode="open"]) #panel { display: none; }
+
+#panel { position: relative; height: 100%; display: flex; flex-direction: column; background: #111318f0; border: 1px solid #ffffff1f; border-top: 0; border-radius: 0 0 14px 14px; overflow: hidden; }
+/* Panel meluncur turun saat melebar */
+body[data-mode="open"] #panel { animation: slide-down 180ms ease-out; }
+@keyframes slide-down { from { transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { #panel { animation: none !important; } }
+nav { display: flex; gap: 2px; padding: 4px 6px; align-items: center; flex: none; }
+nav button { position: relative; border-color: transparent; background: transparent; height: 26px; width: 26px; padding: 0; display: grid; place-items: center; }
+nav button[data-view]:not([data-view="settings"]) { flex: 1; }
+nav svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+nav button.active, nav button[aria-pressed="true"] { background: #ffffff1a; }
+nav button.active { box-shadow: inset 0 -2px #d8b36a; }
+.badge { position: absolute; top: 0; right: 2px; background: #d64545; border-radius: 7px; padding: 0 4px; font-size: 10px; line-height: 13px; }
+.view { display: none; flex: 1; min-height: 0; position: relative; }
+.view.active { display: flex; }
+.muted { color: #a7acb5; }
+.small { font-size: 10px; }
+.row { display: flex; gap: 5px; align-items: end; flex-wrap: wrap; }
+.error { color: #ff9c9c; padding: 0 10px 4px; font-size: 10px; }
+
+/* Persetujuan lokasi: menutupi isi panel, tab tetap terlihat di atasnya */
+#consent { position: absolute; inset: 34px 5px 5px; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
+  gap: 8px; padding: 10px; overflow-y: auto; text-align: center; background: #111318; border: 1px solid #ffffff1f; border-radius: 10px; }
+#consent h2 { font-size: 13px; }
+#consent p { color: #a7acb5; line-height: 1.4; }
+#consent .row { justify-content: center; }
+
+/* Salat: angka mengikuti design/README.md */
+#view-prayer { flex-direction: column; align-items: center; justify-content: center; text-shadow: 0 1px 3px #000; overflow: hidden; }
+#view-prayer > * { position: relative; }
+/* Latar menutupi seluruh panel (300x225, rasio 4:3) dan hanya tampil di tab salat. Cukup ganti url di bawah. */
+#prayer-bg { display: none; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#panel:has(#view-prayer.active) #prayer-bg { display: block; }
+#panel > nav, #panel > .view { position: relative; z-index: 1; }
+.bg-layer { position: absolute; inset: 0; background: 50% 50% / cover no-repeat; transform: scale(1.06); transition: transform 180ms ease-out; }
+.bg-layer.base { background-image: url("../../assets/kaaba.webp"); }
+/* Scrim sekitar 60%, makin gelap di bawah supaya busur dan nama salat terbaca di atas lantai terang */
+#prayer-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#070a1299, #070a1285 45%, #070a12bf 70%, #070a12db); }
+@media (prefers-reduced-motion: reduce) { .bg-layer { transform: none !important; transition: none; } }
+#countdown { font-size: 18px; line-height: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#next-name { font-size: 10px; line-height: 14px; color: #e0e2e8; }
+#arc { width: 232px; height: 40px; flex: none; margin: 8px 0 3px; overflow: visible; }
+#arc .track { fill: none; stroke: #ffffff66; stroke-width: 1.5; }
+#arc .done { fill: none; stroke: #d8b36a; stroke-width: 2.5; }
+#arc .tick { stroke: #fff; stroke-width: 1.5; }
+#arc .tick.next { stroke: #d8b36a; }
+#arc .sunrise { fill: #a7acb5; }
+#arc .now { fill: #f6f7f8; stroke: #111318; stroke-width: 1; }
+/* 5 kolom x 56px: pusat kolom sejajar dengan tanda pada busur */
+#times { list-style: none; display: grid; grid-template-columns: repeat(5, 56px); text-align: center; font-size: 10px; line-height: 13px; font-variant-numeric: tabular-nums; }
+#times li { display: flex; flex-direction: column; }
+#times li.next { color: #e6c581; font-weight: 700; }
+#city { font-size: 10px; margin-top: 12px; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Catatan: nilai sama dengan design/paper-texture.svg (baris 20px, margin 30px) */
+#view-notes { background: #fafafa; color: #1d1d1d; margin: 0 5px 5px; border: 1px solid #b8b8b8; border-radius: 8px; overflow: hidden; }
+#view-notes aside { width: 74px; flex: none; border-right: 1px solid #b8b8b8; display: flex; flex-direction: column; padding: 4px; gap: 4px; min-height: 0; }
+#view-notes button { border-color: #1d1d1d55; background: #fff; color: #1d1d1d; font-size: 10px; }
+#view-notes button.primary { background: #1d1d1d; color: #fff; border-color: #1d1d1d; }
+#note-list { list-style: none; overflow-y: auto; flex: 1; min-height: 0; }
+#view-notes #note-list button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid #d9d9d9; border-radius: 0; background: transparent;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 4px 2px; }
+#view-notes #note-list button.active { background: #1d1d1d; color: #fff; }
+.paper { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#note-text { flex: 1; min-height: 0; resize: none; border: 0; outline: none; user-select: text; color: #1d1d1d; line-height: 20px; padding: 0 4px 0 35px; font-size: 11px;
+  background:
+    linear-gradient(90deg, transparent 29.5px, #bdbdbd 29.5px, #bdbdbd 30.5px, transparent 30.5px),
+    repeating-linear-gradient(to bottom, #fafafa 0 19px, #d9d9d9 19px 20px);
+  background-attachment: local; }
+.paper-bar { display: flex; gap: 4px; align-items: center; justify-content: flex-end; padding: 4px 5px; border-top: 1px solid #b8b8b8; flex: none; }
+#note-status { margin-right: auto; color: #555; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Musik */
+#view-music { flex-direction: column; justify-content: center; align-items: stretch; overflow: hidden; padding: 0 14px; }
+#music-bg { position: absolute; inset: -24px; background: linear-gradient(135deg, #25324a, #171923) center / cover; filter: blur(16px) brightness(.4); }
+.music-body { position: relative; display: flex; gap: 12px; align-items: center; min-width: 0; }
+#cover { width: 64px; height: 64px; flex: none; border-radius: 8px; background: #ffffff14; display: grid; place-items: center; overflow: hidden; box-shadow: 0 6px 20px #0006; }
+#cover img { width: 100%; height: 100%; object-fit: cover; }
+#cover-empty { font-size: 28px; opacity: .5; }
+.music-info { min-width: 0; flex: 1; text-shadow: 0 1px 3px #000; }
+.music-info > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-info h2 { font-size: 13px; line-height: 17px; margin-bottom: 2px; }
+#track-artist { font-size: 11px; }
+#track-app { font-size: 10px; }
+#seek { position: relative; margin-top: 10px; }
+/* Area klik 12px, garis 3px. Tanpa dukungan seek: indikator saja (tanpa tombol geser dan kursor tangan). */
+#progress { display: block; appearance: none; width: 100%; height: 12px; margin: -4px 0 -4px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+#progress::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--done, 0%), #ffffff55 var(--done, 0%)); }
+#progress::-webkit-slider-thumb { appearance: none; width: 9px; height: 9px; margin-top: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px #0008; }
+#progress:disabled { cursor: default; pointer-events: none; opacity: 1; }
+#progress:disabled::-webkit-slider-thumb { visibility: hidden; }
+.seek-times { display: flex; justify-content: space-between; font-size: 10px; line-height: 14px; margin-top: 2px; color: #d3d5dc; font-variant-numeric: tabular-nums; }
+.controls { position: relative; display: flex; justify-content: center; gap: 18px; margin-top: 8px; }
+.controls button { font-size: 12px; width: 28px; height: 28px; padding: 0; border-radius: 14px; }
+
+/* Gmail */
+#view-mail { flex-direction: column; padding: 0 8px 6px; }
+#view-mail header { display: flex; justify-content: space-between; align-items: center; flex: none; }
+#view-mail h1 { font-size: 13px; }
+#mail-refresh { width: 28px; height: 24px; padding: 0; font-size: 13px; }
+#mail-sub { font-size: 10px; line-height: 14px; flex: none; }
+#view-mail .error { padding: 0; }
+#mail-list { color-scheme: dark; list-style: none; overflow-y: auto; flex: 1; min-height: 0; margin: 2px 0 4px; }
+#mail-list li { display: flex; align-items: center; gap: 4px; height: 30px; border-bottom: 1px solid #ffffff1a; font-size: 10px; }
+#mail-list .line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mail-open { flex: none; align-self: center; border-color: transparent; background: transparent; color: #d8b36a; font-size: 10px; padding: 1px 10px; }
+.tag { flex: none; font-size: 10px; font-weight: 700; line-height: 13px; border-radius: 7px; padding: 0 4px; background: #d8b36a; color: #15120a; }
+.tag.spam { background: #d64545; color: #fff; }
+
+/* Pengaturan */
+#view-settings { color-scheme: dark; flex-direction: column; gap: 6px; padding: 0 7px 7px; overflow-y: auto; }
+#view-settings form { flex: none; }
+fieldset { border: 1px solid #ffffff22; border-radius: 7px; padding: 4px 6px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+legend { padding: 0 3px; color: #d8b36a; }
+label { display: flex; align-items: center; gap: 5px; justify-content: space-between; }
+label.check { justify-content: flex-start; }
+.row label { flex: 1; min-width: 0; }
+input:not([type="checkbox"]):not([type="range"]), select { background: #1b1d23; border: 1px solid #ffffff22; border-radius: 4px; padding: 1px 5px; width: 170px; min-width: 0; user-select: text; }
+.row input:not([type="checkbox"]) { width: 70px; }

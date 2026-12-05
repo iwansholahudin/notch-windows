@@ -1,0 +1,154 @@
+# Rilis Notch Windows 1.0.0
+
+Status: **build final lulus uji; belum dibagikan.** Tidak ada yang diunggah atau dipublikasikan.
+
+## Build final
+
+| | |
+|---|---|
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (5 Des 2026 19:57, 121.764.298 byte) |
+| SHA256 | `10ef4b15212378c74b0efeb99267be3e13d39870660cec13edcc186eb979a2ac` |
+| Tanda tangan digital | tidak ada |
+
+## Hasil uji pemasangan (5 Des 2026, build final, mode senyap `/S`)
+
+| Uji | Hasil |
+|---|---|
+| SHA256 cocok | Lulus |
+| Upgrade (pasang ulang di atas instalasi): catatan, pengaturan, autostart tetap | Lulus |
+| Entri autostart mengarah ke exe terpasang; hilang saat dimatikan | Lulus |
+| Uninstall: program, entri autostart, pintasan, entri Installed apps, proses hilang | Lulus |
+| Uninstall: `notes.dat`, `settings.dat`, `Local State` tetap, identik byte per byte | Lulus |
+| Pasang kembali: aplikasi berjalan, catatan utuh | Lulus |
+| `npm audit --omit=dev` | Lulus (0 temuan) |
+| Penghapusan `gmail.dat` dan pencabutan token saat uninstall | Belum diuji (Gmail belum pernah login, file tidak ada) |
+| Peringatan "izin akses Gmail BELUM dicabut" saat offline | Belum diuji |
+| Wizard install dan uninstall lewat Settings (bukan senyap) | Belum diuji |
+| Aplikasi benar-benar menyala setelah logout/login | Belum diuji (hanya entri registry) |
+
+## Persyaratan sistem
+
+- Windows 11 64-bit (x64). Versi Windows lain belum diuji.
+- Sekitar 360 MB ruang untuk aplikasi terpasang, ditambah salinan installer sekitar 120 MB di cache updater.
+- Tidak perlu hak administrator (pemasangan per pengguna) dan tidak perlu Node.js.
+- Panel Musik memerlukan Windows PowerShell bawaan yang boleh menjalankan skrip lokal.
+- Internet untuk lokasi otomatis dan Gmail. Jadwal salat dihitung offline.
+
+## Install
+
+1. Cocokkan SHA256 installer dengan nilai di atas:
+   `Get-FileHash .\NotchWindows-Setup-1.0.0.exe -Algorithm SHA256`
+2. Jalankan `NotchWindows-Setup-1.0.0.exe` dan ikuti wizard. Folder bawaan: `%LOCALAPPDATA%\Programs\Notch Windows`.
+3. Installer tidak bertanda tangan digital. SmartScreen bisa memberi peringatan; lanjutkan hanya jika file berasal dari sumber tepercaya dan SHA256 cocok. Jangan mematikan SmartScreen atau Smart App Control.
+4. Aplikasi muncul sebagai pill kecil di tepi atas-tengah layar, dengan ikon di system tray.
+
+## Upgrade
+
+1. Tutup aplikasi: klik kanan ikon tray → **Keluar**.
+2. Cadangkan data (lihat di bawah).
+3. Jalankan installer baru tanpa uninstall dulu, ke folder yang sama.
+4. Buka aplikasi dan periksa catatan, pengaturan, dan koneksi Gmail.
+
+Data berada di luar folder aplikasi dan tetap ada (diuji dengan memasang ulang build yang sama; upgrade antarversi belum diuji). Pemasangan senyap menutup aplikasi dan tidak membukanya kembali.
+
+### Cadangkan dan pulihkan data
+
+Dengan aplikasi tertutup, salin `Local State`, `notes.dat`, `settings.dat`, dan `gmail.dat` (bila ada) dari `%APPDATA%\NotchWindows`. `Local State` menyimpan kunci enkripsi: tanpa file itu, file `.dat` tidak bisa dibuka. Pemulihan hanya berlaku untuk akun Windows yang sama. Pemulihan dari cadangan belum diuji.
+
+## Uninstall
+
+1. Tutup aplikasi lewat tray → **Keluar**.
+2. *Settings → Apps → Installed apps → Notch Windows → Uninstall*.
+
+Uninstaller mencabut token Gmail di Google, menghapus `gmail.dat`, `settings.json` lama, dan entri autostart. Bila sedang offline, pencabutan gagal dan uninstaller menampilkan peringatan (kecuali uninstall senyap): cabut manual di <https://myaccount.google.com/permissions>, atau klik **Keluar dari Gmail** di ⚙ sebelum uninstall. Upgrade tidak menjalankan pembersihan ini.
+
+**Sengaja dipertahankan:** catatan (`notes.dat`), pengaturan termasuk lokasi (`settings.dat`), dan kunci enkripsinya (`Local State`), supaya catatan tidak hilang saat pasang ulang.
+
+Yang tertinggal setelah uninstall (diperiksa):
+
+- `%APPDATA%\NotchWindows`: `notes.dat`, `settings.dat`, `Local State`, serta cache dan data bawaan Electron/Chromium (`Cache`, `Code Cache`, `GPUCache`, `Local Storage`, `Session Storage`, `Network`, `Preferences`, `DIPS`, dan sejenisnya)
+- `%LOCALAPPDATA%\notch-windows-updater\installer.exe` (sekitar 116 MB)
+
+Untuk bersih total, hapus kedua folder itu. Menghapus `%APPDATA%\NotchWindows` menghilangkan semua catatan secara permanen.
+
+Karena pengaturan dipertahankan, pasang ulang akan **mengaktifkan lagi autostart** saat aplikasi pertama dibuka bila sebelumnya aktif.
+
+Credential Manager: tidak ada entri Notch setelah uninstall.
+
+## Lokasi data dan log
+
+| Lokasi | Isi |
+|---|---|
+| `%APPDATA%\NotchWindows\notes.dat` | Catatan (terenkripsi) |
+| `%APPDATA%\NotchWindows\settings.dat` | Pengaturan dan lokasi (terenkripsi) |
+| `%APPDATA%\NotchWindows\gmail.dat` | Client ID, Client Secret, token (terenkripsi); ada setelah Gmail diisi |
+| `%APPDATA%\NotchWindows\Local State` | Kunci enkripsi (dilindungi DPAPI) |
+| `%APPDATA%\NotchWindows\` lainnya | Cache bawaan Electron/Chromium |
+| `%LOCALAPPDATA%\Programs\Notch Windows` | File aplikasi dan uninstaller |
+| `%LOCALAPPDATA%\notch-windows-updater` | Salinan installer |
+| Start Menu dan Desktop | Pintasan `Notch Windows` |
+
+**Log:** aplikasi tidak menulis file log. Untuk masalah crash, lihat Event Viewer → *Windows Logs → Application*.
+
+`settings.json` lama (teks biasa, memuat lokasi) dipindahkan ke `settings.dat` saat aplikasi pertama dibuka, lalu ditimpa dan dihapus (upaya terbaik; SSD tidak menjamin data lama hilang).
+
+## Mematikan autostart
+
+Autostart mati secara bawaan. Untuk mematikan:
+
+- Di aplikasi: ⚙ → hilangkan centang **Jalankan saat Windows menyala** → **Simpan**; atau
+- *Settings → Apps → Startup* (atau Task Manager → *Startup apps*) → matikan Notch Windows.
+
+Nama entri registry: `id.notchwindows.app` di `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+
+## Setup Client ID Gmail
+
+Ikuti bagian **Setup Gmail** di [README.md](README.md#setup-gmail-sekali-saja-dilakukan-pemilik-akun): buat project Google Cloud, aktifkan Gmail API, tambahkan akun sebagai *Test user*, pilih scope `gmail.readonly`, buat client **Desktop app**, lalu tempel Client ID dan Client Secret di ⚙ → *Gmail* → **Simpan** → **Hubungkan**.
+
+Jangan kirim Client Secret lewat chat atau file teks.
+
+## Batasan yang diketahui
+
+- Gmail dengan akun Google asli belum diuji (hanya dengan tiruan) dan memerlukan Client ID milik pengguna.
+- Taskbar di atas dan multi-monitor belum diuji.
+- Installer tidak bertanda tangan digital; SmartScreen bisa memperingatkan dan Smart App Control bisa memblokir.
+- Email berkata kunci di subjek/pengirim/cuplikan (mis. "kode promo 2026", "verifikasi pesanan 12345678", "PIN") dihitung OTP, termasuk di Spam.
+- Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
+- Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
+- Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.
+- Deteksi layar penuh dengan game/video sungguhan dan toast waktu salat asli belum diuji.
+- Deteksi OTP memakai pola: format yang tidak lazim bisa terlewat, atau angka lain dalam email verifikasi bisa terhitung sebagai kode. Pencarian isi email dibatasi 30 kandidat INBOX dan 300 Spam.
+- Posisi lagu bisa diklik atau diseret hanya bila sumber media mendukungnya; selain itu bar hanya indikator.
+- Pengguna Windows yang sama dapat mengubah `MediaHelper.ps1` di folder aplikasi.
+- Panel Musik tidak tersedia bila kebijakan komputer melarang skrip PowerShell.
+- Dalam status OAuth *Testing*, sesi Gmail berakhir setelah 7 hari. Akun Google Workspace mungkin butuh izin admin.
+- Lokasi dari IP bisa meleset satu-dua kota.
+- Tidak ada pembaruan otomatis; upgrade dilakukan manual.
+- `npm audit` penuh: 12 temuan (1 high, 11 moderate) pada alat build (`electron-builder`/`tar`); dependensi produksi 0 temuan. Lihat [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
+- Advisori keamanan Electron belum diperiksa (terpasang 45.6.1, sama dengan versi terbaru di npm saat diperiksa).
+
+## Checklist rilis
+
+Build
+- [x] Perbaikan fitur dan tampilan masuk build 19:57
+- [ ] Nomor versi diputuskan; naikkan bila 1.0.0 sudah pernah dibagikan ke orang lain
+- [x] E2E 66/66 (QA-REPORT.md)
+- [x] `npm audit --omit=dev`: 0 temuan
+- [ ] Advisori Electron diperiksa
+
+Persetujuan
+- [x] Security lulus (Dizan, disampaikan Fatih)
+- [x] Uji fungsi lulus (Nadin, QA-REPORT.md)
+- [ ] Tampilan disetujui (Gita): belum ada konfirmasi
+
+Uji pemasangan dengan installer final
+- [ ] Install bersih tanpa data lama
+- [x] Upgrade di atas instalasi: catatan dan pengaturan tetap ada
+- [x] Entri autostart muncul saat dicentang dan hilang saat dimatikan
+- [x] Uninstall: sisa dicatat di bagian Uninstall
+- [x] Pasang kembali untuk pengguna
+
+Penerbitan
+- [x] `powershell -NoProfile -File scripts\hash-installer.ps1` (menghasilkan `dist\NotchWindows-Setup-<versi>.exe.sha256`)
+- [x] Dokumen ini diperbarui (status, versi, batasan, hasil uji)
+- [ ] Persetujuan pengguna sebelum membagikan installer

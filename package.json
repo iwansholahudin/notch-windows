@@ -1,0 +1,63 @@
+{
+  "name": "notch-windows",
+  "productName": "Notch Windows",
+  "version": "1.0.0",
+  "description": "Panel notch untuk Windows 11: jadwal salat, catatan, musik, Gmail.",
+  "author": "Notch Windows",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "assets": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-assets.ps1",
+    "start": "electron .",
+    "test": "node --test",
+    "e2e": "node scripts/e2e.js",
+    "e2e:media": "node scripts/e2e-media.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "id.notchwindows.app",
+    "productName": "Notch Windows",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/MediaHelper.ps1",
+        "to": "MediaHelper.ps1"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "NotchWindows-Setup-${version}.${ext}",
+      "include": "build/installer.nsh"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    }
+  },
+  "dependencies": {
+    "adhan": "^4.4.6"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

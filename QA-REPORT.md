@@ -1,0 +1,269 @@
+# Laporan QA — Notch Windows (v1.0.0)
+
+Tanggal uji: 5 Desember 2026  
+Penguji: Nadin (Quality)  
+Target: `C:\Users\<user>\...\notch-app\` & build terpasang dari `dist\NotchWindows-Setup-1.0.0.exe` (5 Des 2026 16:59)
+
+## Ringkasan Singkat
+
+Aplikasi **Notch Windows** berjalan stabil pada pengujian otomatis maupun pengujian langsung di build terpasang (DPI 1.25x). Seluruh **10/10 unit test** dan **26/26 E2E test** lulus, jadwal salat metode Kemenag RI cocok dengan sumber resmi Bimas Islam Kemenag, alur persetujuan lokasi (`Izinkan` / `Pilih kota manual`) beserta retry 1 menit bekerja sesuai spesifikasi, serta CRUD catatan terenkripsi, hover buka-tutup, dan autostart Windows berfungsi baik. Ditemukan **1 bug logika** pada filter OTP (`G-XXXXXX` dan format non-standar tidak terdeteksi) dan beberapa **perbedaan minor UI** terhadap spesifikasi desain Gita.
+
+---
+
+## Daftar Hasil Uji
+
+| Area Uji | Status | Catatan / Bukti |
+|---|---|---|
+| Unit test (`npm.cmd test`) | **Lulus (10/10)** | Semua 10 kasus uji lulus (jadwal salat, notifikasi, lokasi, OTP, enkripsi catatan & izin lokasi, hitungan Gmail, PKCE OAuth). |
+| E2E test (`npm.cmd run e2e`) | **Lulus (26/26)** | Semua 26 pemeriksaan lulus termasuk layar izin lokasi awal, penundaan deteksi IP sebelum izin, pilih manual, CRUD catatan, dan persistensi. |
+| Jadwal salat Kemenag RI | **Lulus** | Lokasi terdeteksi `Jakarta (-6.21, 106.85)` pada 5 Des 2026: Subuh `04:07`, Dzuhur `11:47`, Ashar `15:12`, Maghrib `18:00`, Isya `19:15` cocok tepat dengan jadwal resmi Bimas Islam Kemenag RI; Terbit `05:27` vs `05:29` (selisih 2 menit karena ihtiyat `sunrise: -3`). |
+| Persetujuan lokasi & retry 1 menit | **Lulus** | Terverifikasi lewat E2E (`26/26`) & inspeksi `src/main/location.js` + `src/main/main.js`: `location.mayDetect()` menahan permintaan IP sebelum `ipConsent === true`; saat gagal (`!found`), `setTimeout(refreshLocation, 60 * 1000)` menjadwalkan ulang 1 menit. |
+| Hover & klik buka-tutup + sematkan | **Lulus** | Diuji langsung pada `Notch Windows.exe`: hover kursor pada pil membuka panel (`650×488` px fisik), kursor keluar menciutkan kembali (`275×48` px fisik), klik membuka panel, tombol `Ciutkan` menciutkan. |
+| CRUD catatan & persistensi restart | **Lulus** | Catatan baru dibuat dan disimpan (`Tersimpan`), tetap ada setelah proses dimatikan dan dibuka ulang dengan versi installer terbaru, lalu berhasil dihapus. |
+| Autostart Windows | **Lulus** | Mengaktifkan *"Jalankan saat Windows menyala"* menulis entri `id.notchwindows.app` ke `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. (Dikembalikan nonaktif setelah uji.) |
+| Filter OTP & spam Gmail (data tiruan) | **Sebagian Lulus** | Kasus bawaan lulus, namun uji edge-case tambahan menemukan bug pada format OTP tertentu (lihat Bug #1). |
+| Tampilan vs desain Gita (`design/README.md`) | **Sebagian Sesuai** | Panel Salat (Ka'bah, busur SVG, hitung mundur) dan Catatan (kertas bergaris hitam-putih) sesuai; ada beberapa perbedaan minor pada pil, tab, Musik, dan Gmail (lihat Bug #2). |
+| Scaling DPI (1.25x pada 1920×1200) | **Lulus** | Pil dan panel terpusat rapi di atas layar tanpa teks terpotong. |
+| Panel Musik | **Sedang dikerjakan** | Masih dalam pengujian dan perbaikan oleh Naufal (sesuai informasi Fatih). Pada uji singkat build terpasang sempat menampilkan metadata sesi MSEdge. |
+| Login Gmail asli | **Tidak bisa diuji** | Client ID belum tersedia dan dilarang login akun mana pun. |
+| Toast notifikasi waktu salat (live UI) | **Tidak bisa diuji** | Tidak ada tombol mode uji notifikasi di UI; logika `prayer.due()` sudah lulus pada unit test. |
+| Multi-monitor | **Tidak bisa diuji** | Perangkat uji hanya memiliki 1 monitor aktif (`\\.\DISPLAY1`). |
+| Installer & Uninstaller | **Sebagian Teruji** | `dist\NotchWindows-Setup-1.0.0.exe` terpasang aktif beserta `Uninstall Notch Windows.exe`; uninstall penuh tidak dijalankan agar instalasi pada laptop tidak hilang. |
+
+---
+
+## Temuan Bug
+
+### Bug #1 — Format OTP `G-XXXXXX`, `XX XX XX`, dan alfanumerik gagal terdeteksi (`src/main/otp.js`)
+- **Tingkat keparahan:** Sedang
+- **Dampak:** Email OTP dari layanan seperti Google (`G-987654`) atau kode alfanumerik/spasi 2-digit yang masuk ke folder Spam tidak terhitung dan tidak mendapat lencana `OTP`.
+- **Langkah reproduksi:**
+  1. Jalankan fungsi `isOtp(subject, body)` dari `src/main/otp.js` dengan data tiruan berikut:
+     - `isOtp('Kode OTP Anda', 'Kode: G-987654')`
+     - `isOtp('Security code', 'Enter 12 34 56')`
+     - `isOtp('Verify your email', 'Your verification code is AB12CD')`
+  2. Amati nilai kembaliannya.
+- **Hasil aktual:** Ketiganya mengembalikan `false` (tanda `-` pada `G-987654` terblokir lookbehind `(?<![\w.,/:-])`, sedangkan `CODE` hanya mencocokkan `\d{4,8}` dan `\d{3}[ -]\d{3}`, meskipun `maskCodes()` sudah menyamarkan kode alfanumerik).
+- **Hasil yang diharapkan:** Ketiganya mengembalikan `true` karena mengandung kata kunci verifikasi dan format kode OTP yang umum.
+
+### Bug #2 — Ketidaksesuaian minor UI terhadap spesifikasi desain (`design/README.md`)
+- **Tingkat keparahan:** Rendah
+- **Langkah reproduksi:** Buka panel Notch Windows pada masing-masing tab dan bandingkan dengan `design/README.md` serta `design/mockup.html`.
+- **Hasil aktual:**
+  1. **Pil tertutup (`src/main/main.js`):** Ukuran `220×38` px (desain: `188×38` px) dan tidak menampilkan jam saat ini (hanya jadwal salat berikutnya).
+  2. **Tab navigasi (`src/renderer/style.css`):** Tinggi `38` px tanpa ikon (desain: `44` px dengan ikon + label).
+  3. **Panel Musik (`src/renderer/style.css`):** Ukuran sampul `160×160` px tanpa nama album dan scrubber durasi (desain: `112` px + album + progress bar).
+  4. **Panel Gmail (`test-output/packaged/5-gmail.png`):** Tombol `Segarkan` dan `Buka Gmail` menumpuk vertikal di kanan atas.
+  5. **Ikon Pin:** Memakai emoji `📌` berwarna merah/pink, sedikit keluar dari palet monokrom/amber.
+
+---
+
+## Regresi final (Build 5 Des 2026 18:16)
+
+- **Installer terverifikasi:** `dist\NotchWindows-Setup-1.0.0.exe` (SHA256 `A205966B41D93AD4B1D6DAEF9A1EA769C41A5DD5B0F98E629767D3F10902BC9D`).
+- **Keputusan rilis:** **LAYAK RILIS** (seluruh bug kritikal/sedang dan ketidaksesuaian desain telah diperbaiki; tidak ada *blocker* untuk rilis).
+
+### Hasil Uji Regresi
+
+| Item Regresi | Hasil | Keterangan |
+|---|---|---|
+| Unit test (`npm.cmd test`) | **Lulus (17/17)** | Termasuk tes baru untuk OTP `G-XXXXXX`, spasi 2-digit, alfanumerik, kasus negatif, migrasi enkripsi `settings.json`, dan izin lokasi. |
+| E2E test (`npm.cmd run e2e`) | **Lulus (28/28)** | Termasuk `Keluar dari Gmail` dan pembersihan saat uninstall. |
+| Verifikasi ulang Bug #1 (OTP) | **Lulus (Diperbaiki)** | `G-123456`, `12 34 56`, dan `AB12CD` terdeteksi `true` dan disamarkan; kasus negatif (`Promo 2026`, `Spam invoice`, `Verification of your account`, `Kode`, `Order #123456`) tetap `false`. |
+| Verifikasi ulang Bug #2 (UI & ukuran baru) | **Lulus (Diperbaiki)** | Pil tertutup `188×38` px (`235×48` fisik @ 1.25x) menampilkan jam + salat berikutnya; panel terbuka `300×225` px (`375×282` fisik); tab memakai ikon monokrom/amber; keempat panel terbaca jelas tanpa teks terpotong atau tumpang tindih; busur jadwal salat rapi & latar Ka'bah terlihat jelas. |
+| Panel Musik — Media Player bawaan | **Lulus** | Menguji berkas audio `.wav` di Windows Media Player (`Microsoft.ZuneMusic`): judul, progres waktu (`0:04 / 0:15`), dan tombol `Putar atau jeda` berfungsi. (Catatan minor: saat tidak ada metadata artis, tampil nama AUMID aplikasi). |
+| Panel Musik — YouTube di Microsoft Edge | **Lulus** | Menguji video & playlist YouTube di Edge (`MSEdge`): judul, artis, latar sampul album buram, *scrubber* waktu, tombol `Putar atau jeda`, dan `Berikutnya` (pada playlist) berfungsi dan mengganti lagu. Pada video tunggal/iklan, `Berikutnya`/`Sebelumnya` tidak berpindah (keterbatasan YouTube). Setelah Edge ditutup, panel kembali bersih ke status *Tidak ada lagu*. |
+| Fitur inti & tombol Keluar dari Gmail | **Lulus** | Layar izin lokasi, CRUD catatan & persistensi setelah restart/upgrade, hover/klik buka-tutup, autostart Windows, dan tombol `Keluar dari Gmail` (nonaktif saat belum login) semuanya terverifikasi. |
+
+---
+
+## Regresi terarah (build 5 Des 2026 18:24)
+
+- **Installer:** `dist\NotchWindows-Setup-1.0.0.exe` SHA256 `A9B6BF1E385693F94997C8B04DB4DFACC013AF56C2AA0D449C2667EDC7B096A4` (cocok dengan yang disebut Fatih).
+- **Tes otomatis:** `npm.cmd test` **20/20 lulus**; `npm.cmd run e2e` **28/28 lulus**.
+
+| Item | Hasil | Keterangan |
+|---|---|---|
+| Seek klik di Windows Media Player | **Lulus** | Klik di tengah bar memindahkan posisi 0:14 → 0:15 (file uji `.wav` 30 detik). |
+| Seek seret di Windows Media Player | **Lulus** | Seret dari tengah ke kanan: posisi 0:15 → 0:25. |
+| Seek klik di YouTube (Edge) | **Lulus** | Panel menampilkan judul, artis (`jawed`), sumber `MSEdge`, dan sampul; klik bar di panel memindahkan posisi 0:03 → 0:09, dan frame video di Edge ikut berpindah. |
+| Seek seret di YouTube (Edge) | **Tidak diuji** | Hanya klik yang diuji pada YouTube. |
+| Bar saat sumber tidak mendukung seek | **Tidak diuji langsung** | Dicakup unit test (`seek: hanya detik bulat dalam rentang dan sumber yang mendukung`); tidak ada sumber nyata yang bisa dibuat tanpa seek. |
+| Penyamaran OTP di data tiruan | **Lulus** | `Your login code is 482913` terdeteksi OTP dan tersamarkan; `Kode verifikasi: G-123456` terdeteksi dan tersamarkan. |
+| Email biasa tetap terbaca wajar | **Gagal (lihat Bug #3)** | Angka pada email biasa ikut tersamarkan. |
+| Tampilan Gmail di panel dengan data tiruan | **Tidak diuji di UI** | Panel Gmail belum login (tidak ada Client ID; login asli dilarang). Logika lewat modul `otp.js` saja. |
+| Smoke test panel Salat | **Lulus** | Jadwal Kemenag, busur, hitung mundur (`00:46:24`, `Depok · Kemenag RI`). |
+| Smoke test panel Musik | **Lulus** | Lihat seek di atas; sumber WMP dan YouTube tampil. |
+| Smoke test panel Catatan | **Lulus** | Catatan `Uji QA catatan baris 1` masih ada setelah upgrade. |
+| Smoke test panel Pengaturan | **Lulus** | Lokasi Jakarta (mode Otomatis), ihtiyat, notifikasi, dan autostart tampil; Client ID kosong sesuai kondisi. |
+
+### Bug baru
+
+### Bug #3 — Penyamaran angka mengaburkan email biasa (`src/main/otp.js`, `maskCodes`)
+- **Tingkat keparahan:** Sedang (melanggar syarat "email biasa tetap terbaca wajar").
+- **Langkah reproduksi:** Jalankan `maskCodes()` dari `src/main/otp.js` dengan data tiruan:
+  - `Promo 2026 spesial untuk Anda` → `Promo •••• spesial untuk Anda`
+  - `Invoice 2026-12-05 jatuh tempo` → `Invoice •••• jatuh tempo`
+  - `Order #123456 sudah dikirim` → `Order #•••• sudah dikirim` (ini sesuai, karena nomor pesanan)
+- **Hasil aktual:** Tahun, tanggal, dan nominal dalam subjek email biasa ikut tersamarkan sehingga membingungkan.
+- **Hasil yang diharapkan:** Hanya kode OTP (dan nomor berformat kode) yang disamarkan; tanggal, tahun, dan nominal tetap terbaca.
+
+### Keputusan rilis
+
+**TIDAK LAYAK RILIS dulu.** Alasannya: Bug #3 melanggar syarat regresi terarah (email biasa harus tetap terbaca). Perbaikannya kecil (kecualikan tahun, tanggal, dan nominal dari penyamaran). Setelah itu, cukup jalankan ulang tes OTP dan e2e. Seek, tampilan keempat panel, catatan, dan pengaturan sudah lulus.
+
+### Catatan tidak bisa diuji / dibiarkan
+- Login Gmail asli dan tampilan Gmail dengan data tiruan di UI: tidak bisa diuji (belum ada Client ID).
+- Video YouTube di Edge dibuka dan diputar oleh QA; tab tersebut masih terbuka.
+- Instance Electron dari `notch-app\node_modules` (pid 3556, 12104, 12664, 12972) bukan aplikasi terpasang; tidak dihentikan karena mungkin milik proses dev Naufal.
+- Aplikasi terpasang tidak di-uninstall (sesuai instruksi Fatih).
+- Berkas sementara: `C:\Users\<user>\...\seek-test-30s.wav` (audio uji 30 detik). Boleh dihapus.
+
+---
+
+## Regresi build 18:44 (SHA256 33AE08316C30E6094F941DFEDC9EA8F850121094DD3828F6130C385002EB3053)
+
+- **Pemasangan:** upgrade senyap di atas 18:24 (`/S`), tanpa uninstall. SHA256 cocok. Binary terpasang berstempel 18:44:42. Aplikasi dijalankan ulang.
+- **Tes otomatis:** `npm.cmd test` **25/25 lulus**; `npm.cmd run e2e` **60/60 lulus**.
+- **Catatan uji:** pada percobaan pertama, kursor sempat tidak memicu hover. Penyebabnya ada di skrip uji (PowerShell tanpa DPI-aware, koordinat diskalakan 1.25×), bukan di aplikasi. Setelah memakai `SetProcessDPIAware`, semua hover lulus.
+
+| Item | Hasil | Keterangan |
+|---|---|---|
+| Pill tampil di tepi atas-tengah dengan teks lengkap | **Lulus** | Pill tampil `Isya 00:25:27` di tepi atas tengah (200×47 piksel fisik). |
+| Hover pill membuka notch (kursor OS asli) | **Lulus** | Kursor di atas pill membuka panel 375×282 setelah sekitar 150 ms. |
+| Kursor keluar mengembalikan pill | **Lulus** | Panel kembali jadi pill setelah kursor keluar. |
+| Hover tab berpindah tanpa klik | **Lulus** | Hover di tab Musik membuka tab Musik tanpa klik. Tidak berkedip terlihat di screenshot; tidak diverifikasi secara visual langsung. |
+| Pengecualian pin | **Lulus** | Panel yang disematkan tetap terbuka setelah kursor keluar. Saat dilepas, panel kembali jadi pill. |
+| Pengecualian sedang mengetik | **Tidak diuji** | Belum dicoba langsung. |
+| Layar penuh: pill tersembunyi | **Lulus** | Video YouTube fullscreen di Edge: `list_windows` tidak menemukan jendela pill. |
+| Layar penuh: pill muncul lagi | **Lulus** | Setelah keluar dari fullscreen, pill tampil lagi. |
+| Klik di sekitar pill tembus | **Tidak diuji** | Perlu cek klik di luar pill ke jendela di bawahnya. |
+| Lintasan cepat melewati tepi atas tidak membuka notch | **Tidak diuji** | Belum dicoba langsung. |
+| Nama salat lengkap tidak terpotong | **Lulus** | Dari e2e: `Subuh Dzuhur Ashar Maghrib Isya` tanpa terpotong (skala 150%). |
+| Ka'bah 3D dan parallax halus | **Tidak diverifikasi** | Tidak ada pengujian visual khusus. |
+| Bug #3 (penyamaran angka) | **Lulus (diperbaiki)** | `Promo 2026 spesial untuk Anda`, `Invoice 2026-12-05 jatuh tempo`, `Meeting 10:30 besok`, dan `Rp 150.000 tagihan` tidak disamarkan. `Your login code is 482913` dan `Kode verifikasi: G-123456` disamarkan dan terhitung OTP. `Order #123456` masih disamarkan (nomor pesanan); perlu keputusan apakah ini sesuai. |
+| Taskbar di atas / multi-monitor | **Tidak bisa diuji** | Hanya 1 monitor, taskbar di bawah. |
+
+### Keputusan rilis
+
+**BELUM LAYAK RILIS.** Ada dua hal wajib yang belum teruji: klik di sekitar pill harus tembus, dan lintasan cepat tidak boleh membuka notch. Selain itu, pengecualian mengetik, parallax Ka'bah, dan taskbar di atas belum diverifikasi. Hover, pin, fullscreen, dan nama salat sudah lulus. Setelah dua hal wajib itu diuji dan lulus, keputusannya bisa diubah menjadi layak rilis.
+
+### Catatan
+- Upgrade terpasang, tidak di-uninstall (sesuai instruksi).
+- Edge (YouTube) masih terbuka dan berputar setelah keluar dari fullscreen.
+- Instance electron dari `notch-app\node_modules` tidak diubah.
+
+---
+
+## Regresi build 18:56 (SHA256 CBE6325928012DEA99BCD1F7B2BAE9220151A3CDAF6B66DB0B3D8E8BF4B97A12)
+
+- **Pemasangan:** upgrade senyap di atas 18:44 (`/S`), tanpa uninstall. SHA256 cocok. `app.asar` bertanggal 18:56:12. Aplikasi dijalankan ulang.
+- **Tes otomatis:** `npm.cmd test` **29/29 lulus**; `npm.cmd run e2e` **60/60 lulus**.
+- **Cara uji:** kursor OS asli lewat `SetCursorPos` (DPI-aware), `scripts\probe-pill.ps1` (dengan dan tanpa `-Lintasan`), dan input UIA/SendInput pada jendela panel.
+
+| Item | Hasil | Keterangan |
+|---|---|---|
+| 1. Klik tembus di sekitar pill | **Lulus** | Probe: tengah dan tepi bawah 28 px menerima klik; +32, +36, +45 px, kiri, dan kanan pill tembus ke aplikasi di belakang. |
+| 2. Lintasan cepat di tepi atas tidak membuka notch | **Lulus** | 5 lintasan cepat: pill tetap. Kursor diam di tepi atas-tengah: panel terbuka. Kursor pergi: kembali pill. |
+| 3. Mengetik di Catatan, kursor keluar, panel tetap terbuka | **Lulus** | Teks ditambahkan (status "Belum tersimpan"), kursor keluar 2 detik, panel tetap 375×282. Teks dibersihkan dan disimpan lagi ("Tersimpan"). |
+| 4. Parallax Ka'bah 3D | **Sebagian lulus** | Latar bergeser saat kursor pindah ke kanan (menara kiri dan kanan berpindah). Kehalusan gerakan tidak bisa diukur dari screenshot. Mati saat panel tertutup atau pill: tidak diverifikasi. |
+| 5. Taskbar di atas | **Tidak bisa diuji** | Mengubah posisi taskbar termasuk pengaturan sistem pengguna; tidak dilakukan agar tidak mengubah pengaturan tanpa izin. Hanya 1 monitor. |
+| 6a. OTP N10 (PIN) | **Lulus** | `Your PIN is 4829 for login` terdeteksi OTP; `4829` tersamarkan. |
+| 6b. OTP N11 (angka mirip tanggal dalam email OTP) | **Lulus** | `Kunci OTP Anda 20261205` terdeteksi OTP; `20261205` tersamarkan. |
+| 6c. OTP biasa | **Lulus** | `Kode OTP Anda: 482913` dan `Verification code 12 34 56` tersamarkan. |
+| 6d. Nomor referensi di email tanpa kata kunci | **Lulus** | `Invoice 2026-12-05 jatuh tempo`, `Promo 2026 spesial untuk Anda`, `Order #123456 sudah dikirim`, `Pesanan 987654 dikirim`, `Resi JNE 1234567890 tiba`, `Meeting 10:30 besok` tidak disamarkan dan tidak terhitung OTP. |
+| 6e. Smoke test panel | **Lulus** | Salat: nama lengkap, busur, dan Ka'bah tampil. Musik: sudah diuji di build 18:24 (WMP). Catatan: tersimpan. Gmail: "belum terhubung" sesuai kondisi tanpa login. Pengaturan: lokasi, ihtiyat, notifikasi, dan autostart tampil. |
+| Pengecualian pin (dari build 18:44) | **Lulus** | Dicek ulang: panel yang disematkan tetap terbuka saat kursor keluar. |
+| Fullscreen (dari build 18:44) | **Lulus** | Dicek ulang: pill tersembunyi saat YouTube fullscreen dan muncul lagi setelah keluar. |
+| Multi-monitor | **Tidak bisa diuji** | Hanya 1 monitor. |
+
+### Keputusan rilis
+
+**LAYAK RILIS** dengan dua catatan yang tidak memblokir:
+- Taskbar di atas belum diuji. Ini butuh perubahan pengaturan sistem; sebaiknya diuji di mesin lain atau dengan izin pengguna.
+- Kehalusan parallax belum diukur secara objektif. Kalau ada keberatan dari desain, cek langsung di layar.
+
+Semua syarat wajib dari Fatih (klik tembus, lintasan cepat, mengetik tidak menutup panel, OTP N10/N11, nomor referensi) sudah lulus.
+
+### Catatan
+- Upgrade terpasang dan tidak di-uninstall, sesuai instruksi.
+- Edge masih membuka video YouTube dan berputar.
+- Catatan QA "Uji QA catatan baris 1" sempat diubah lalu dikembalikan dan disimpan. Isinya sama dengan sebelumnya.
+- Berkas uji `seek-test-30s.wav` masih ada di folder kerja saya.
+
+---
+
+## Build 19:03 (SHA256 20E0E6DC52C5D32DE0335C0D2EC4364E6558FE460B6FB5C14FE62A8E7A78F02B)
+
+- **Pemasangan:** upgrade senyap di atas 18:56 (`/S`), tanpa uninstall. SHA256 cocok. `app.asar` bertanggal 19:03.
+- **E2E:** `node scripts\e2e.js` dijalankan sekali: **60/60 lulus**. `npm.cmd test` sebelumnya 29/29 di build 18:56 (tidak diulang untuk 19:03; perubahan hanya N12 di gmail.js, dan N12 dicakup e2e).
+- **Metode:** kursor OS asli (`SetCursorPos`, DPI-aware). Untuk tiap trial: kursor dijauhkan 1,5 detik agar panel menutup, lalu kursor ke pill (x berbeda, y=20), tunggu 1 detik, lalu baca tab aktif dari tree UIA. Tab terakhir di-reset dengan hover ke tab target sebelum setiap trial.
+
+### Hasil uji "tab terakhir tidak pindah sendiri"
+
+Posisi kursor saat panel muncul: x = 870, 880, 900, 920, 940, 960, 980, 1002, 1020, 1040 (window tab: Catatan ±876, Salat ±811, Musik ±940, Gmail ±1002, Pengaturan ±1053).
+
+| Tab terakhir | Trial | Hasil |
+|---|---|---|
+| Catatan | 10 | **10/10 tetap Catatan** pada reset terkontrol |
+| Salat | 10 | **10/10 tetap Salat** |
+| Gmail | 10 | **10/10 tetap Gmail** |
+
+**Satu reproduksi gagal (tab Catatan):**
+- Langkah: tab terakhir Catatan, kursor dijauhkan, lalu kursor kembali ke pill di x=940 (di atas tab Musik).
+- Hasil: panel terbuka di **Musik**, bukan Catatan. Setelah itu tab terakhir ikut menjadi Musik.
+- Frekuensi: 1 dari 11 percobaan pada Catatan (sekitar 9%, sampel kecil). Pada percobaan ulang di posisi yang sama, tidak terulang.
+- Catatan tambahan: satu percobaan awal di x=940 tidak membuka panel sama sekali. Pembacaan posisi kursor saat itu belum andal, jadi penyebabnya belum terbukti.
+
+### Hover tab setelah kursor bergerak
+
+Setelah kursor digerakkan sedikit, hover tab tetap berfungsi: di build 18:56, hover ke tab Musik membuka tab Musik tanpa klik, dan pada uji ini tab berpindah sesuai posisi kursor saat dipindahkan. Ini sudah diuji di build sebelumnya, bukan khusus di 19:03.
+
+### Keputusan rilis
+
+**BELUM LAYAK RILIS.** Ada satu reproduksi (1/11) bahwa panel terbuka di tab yang kebetulan di bawah kursor, padahal spesifikasi menyebut tab terakhir harus tampil. Hal ini belum dapat dipastikan penyebabnya. Dugaan kuat: timer hover tab (120 ms) berjalan saat panel baru muncul meski kursor belum bergerak. Perbaikan yang disarankan: abaikan hover tab sampai kursor bergerak setelah panel terbuka. Setelah itu, perlu 20 trial lagi dengan hasil 20/20.
+
+### Catatan
+- Upgrade terpasang, tidak di-uninstall.
+- Edge masih membuka video YouTube (tidak terkait uji ini).
+
+---
+
+## Build 19:57 (SHA256 10EF4B15212378C74B0EFEB99267BE3E13D39870660CEC13EDCC186EB979A2AC)
+
+- **Pemasangan:** upgrade senyap di atas 19:03 (`/S`), tanpa uninstall. SHA256 cocok. `app.asar` bertanggal 19:57.
+- **E2E:** `node scripts\e2e.js` **66/66 lulus**.
+- **Metode:** kursor OS asli (`SetCursorPos`, DPI-aware). Setiap trial: kursor dijauhkan 1,5 detik agar panel menutup, lalu kursor ke pill di x tertentu (y=20), tunggu 1 detik, baca tab aktif dari tree UIA.
+
+### Tab terakhir tetap (race "panel tidak terbuka" dan tab pindah sendiri)
+
+| Tab terakhir | Trial | Posisi x (pill) | Hasil |
+|---|---|---|---|
+| Catatan | 20 | 870, 880, 900, 920, 940 (x2), 960, 980, 1002, 1020, 1040 | **20/20**: panel terbuka, tab tetap Catatan |
+| Salat | 10 | 870, 880, 900, 920, 940, 960, 980, 1002, 1020, 1040 | **10/10**: panel terbuka, tab tetap Salat |
+
+Catatan: pada build 19:03, tab Catatan gagal 1 dari 11 percobaan. Pada 19:57, 0 gagal dari 20 percobaan. Sampel tetap kecil.
+
+### Hover tab setelah kursor bergerak normal
+
+- Kursor digeser pelan dari pill (x=1020) melintasi tab ke Salat (x=811), lalu diam 1 detik. Tab berpindah ke **Salat**. Hover tab tetap berfungsi setelah kursor bergerak normal.
+
+### Lintasan cepat dan klik tembus (probe-pill.ps1 -Lintasan)
+
+- Klik tembus: tengah dan tepi bawah 28 px menerima klik; +32, +36, +45 px, kiri, dan kanan pill tembus.
+- Lintasan cepat: 5 lintasan di tepi atas, pill tetap.
+- Kursor diam di tepi atas-tengah: panel terbuka. Kursor keluar: kembali pill.
+- Panel utuh: bagian bawah panel menerima klik (tidak terpotong bentuk pill).
+- Hasil: **15/15 lulus**.
+
+### Keputusan rilis
+
+**LAYAK RILIS.** Race yang dilaporkan di 19:03 tidak muncul dalam 30 percobaan terkontrol (20 Catatan, 10 Salat). E2E 66/66. Klik tembus dan lintasan cepat lulus. Hover tab tetap berfungsi setelah kursor bergerak.
+
+Catatan yang tidak memblokir:
+- Tab Gmail tidak diuji ulang di seri ini (hanya Catatan dan Salat sesuai permintaan). Gmail diuji 10/10 di build 19:03.
+- Taskbar di atas dan multi-monitor belum diuji (hanya 1 monitor, dan taskbar tidak diubah).
+
+### Catatan
+- Upgrade terpasang, tidak di-uninstall.
+- Edge masih membuka video YouTube (tidak terkait uji ini).

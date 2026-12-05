@@ -1,0 +1,40 @@
+# Dependensi dan hasil build
+node_modules/
+dist/
+out/
+arsip*/
+*.exe
+*.msi
+*.blockmap
+*.asar
+*.sha256
+
+# Data uji
+test-output/
+
+# Data pengguna dan rahasia
+*.dat
+*.dat.*
+settings.json
+Local State
+.env
+.env*
+client_secret*.json
+credentials*.json
+token*.json
+*.pem
+*.key
+*.pfx
+*.p12
+
+# File sementara
+*.tmp
+*.bak
+*.log
+*.orig
+*~
+.DS_Store
+Thumbs.db
+
+# Audio uji
+*.wav

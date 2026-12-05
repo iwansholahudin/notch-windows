@@ -1,0 +1,599 @@
+# Laporan Review Keamanan — Notch Windows 1.0.0
+
+Reviewer: Dizan (Security). Acuan: `SECURITY-REQUIREMENTS.md`. Kode Naufal **tidak diubah**; semua saran di bawah adalah rekomendasi.
+
+Cara review: baca semua `src/`, `native/`, `package.json`, `.gitignore`, `README.md`; pencarian secret di folder dan di `dist/win-unpacked/resources/app.asar`; `node --test` (9/9 lulus).
+
+## Ringkasan
+
+| Tingkat | Jumlah | Keputusan |
+|---|---|---|
+| Tinggi | 0 | — |
+| Sedang | 2 | Perbaiki sebelum rilis |
+| Rendah | 3 | Perbaiki bila sempat; boleh dicatat sebagai risiko |
+| Info | 3 | Catatan |
+
+Jawaban untuk pertanyaan Naufal/Fatih:
+- **Bypass debug di build rilis (`NOTCH_DATA_DIR`)**: tidak aman untuk rilis. Lihat M1.
+- **Dependensi `tar` (high) lewat `electron-builder`**: hanya ikut build-time, tidak masuk installer. Boleh diterima untuk 1.0.0 dengan syarat di L1.
+- **Smart App Control / MediaHelper tidak ditandatangani**: tidak dibahas cara mengakalinya. Keputusan ada di pengguna (lihat I3).
+
+---
+
+## Sedang
+
+### M1. Bypass debug di build rilis lewat `NOTCH_DATA_DIR`
+- **File**: `src/main/main.js:17-19` dan `src/main/main.js:317-319`
+- **Masalah**: build rilis menolak `--remote-debugging-port` kecuali `NOTCH_DATA_DIR` diisi. Artinya, siapa pun yang bisa menjalankan proses dengan env var itu bisa membuka port debug di aplikasi rilis yang sudah terpasang. Port debug memberi akses ke renderer (`window.notch`: ganti settings, putus Gmail, dll.). Pengguna lokal yang sudah punya hak sama bisa melakukan ini juga, jadi dampaknya terbatas, tapi ini melanggar hardening yang dijanjikan (ELC-10) dan `NOTCH_DATA_DIR` juga bisa mengalihkan folder data.
+- **Dampak**: sedang (defense-in-depth). Token tetap di main process dan terenkripsi DPAPI.
+- **Saran**:
+  1. Hapus pengecualian `!process.env.NOTCH_DATA_DIR` dari `main.js:319` dan override `userData` dari `main.js:18` untuk build rilis (`app.isPackaged`).
+  2. Untuk `scripts/e2e.js:18-19`, jalankan `electron .` (build tidak dipaket, `!app.isPackaged`) alih-alih `.exe` paket, sehingga e2e tidak butuh bypass.
+  3. Tambahkan tes: build paket dengan `--remote-debugging-port` harus keluar tanpa membuka port.
+
+### M2. Lokasi dikirim ke pihak ketiga sebelum pengguna diberi tahu (GEO-2 belum terpenuhi)
+- **File**: `src/main/store.js:39` (default `locationMode: 'auto'`), `src/main/main.js:353` (`refreshLocation()` saat start), `src/renderer/index.html:92` (pemberitahuan hanya di Pengaturan).
+- **Masalah**: saat pertama dijalankan, aplikasi langsung memanggil `ipwho.is` (atau `ipapi.co`) dengan IP pengguna. Pemberitahuan hanya ada di tab Pengaturan, yang tidak dibuka saat start. Ini sesuai dengan pengakuan Naufal (GEO-2 sebagian).
+- **Dampak**: sedang (privasi, persetujuan tidak diperoleh).
+- **Saran** (pilih salah satu):
+  - (a) Ubah default ke `manual` (`store.js:39`) dan tampilkan tombol "Gunakan lokasi otomatis" dengan pemberitahuan di dekatnya; atau
+  - (b) Tampilkan dialog persetujuan satu kali sebelum panggilan pertama ke `location.detect()`. Simpan persetujuan di settings. Tanpa persetujuan, jangan panggil jaringan.
+  - Di kedua opsi, pemberitahuan harus menyebut layanan pihak ketiga dan data yang dikirim (IP saja).
+
+---
+
+## Rendah
+
+### L1. Dependensi dev: 12 temuan (1 high, 11 moderate)
+- **File**: `package-lock.json` (`node_modules/tar` 7.5.24 di `:3260`; `node_modules/electron-builder` 26.18.1 di `:1476`).
+- **Hasil `npm audit --json` (jalankan sekarang)**: high `tar <=8.0.1` (transitif); moderate `electron-builder`, `app-builder-lib`, `dmg-builder`, `@electron/asar`, `@electron/universal`, `glob`, `minimatch`, `rimraf`, `temp`, dan lainnya. Semuanya ada di rantai `electron-builder`.
+- **Catatan**: run `npm audit --omit=dev` gagal di sandbox ini karena tidak ada akses ke registry (ENOTFOUND). Jadi klaim "npm audit produksi 0" dari Naufal belum saya verifikasi langsung. Namun daftar 12 temuan di atas tidak memuat `adhan` atau `electron`, jadi dependensi produksi tidak muncul di sana.
+- **Dampak**: rendah untuk installer, karena `electron-builder`/`tar` hanya jalan saat build di mesin pengembang.
+- **Saran**:
+  1. Saat online, cek versi perbaikan: `npm audit fix --dry-run` atau naikkan `electron-builder` ke rilis 26.x terbaru yang diberi `fixAvailable`. Commit lockfile baru.
+  2. Jika belum ada perbaikan untuk `tar`, terima risiko ini untuk 1.0.0 dan catat di README bahwa build dijalankan di mesin tepercaya.
+  3. Periksa advisori untuk Electron `^45.6.1` sebelum rilis; saya tidak bisa memeriksanya tanpa internet.
+
+### L2. Email spam diambil dengan `format=full` (MAIL-4)
+- **File**: `src/main/gmail.js:186`, `src/main/gmail.js:218` (hingga 300 email Spam per siklus, sampai cache kosong).
+- **Masalah**: isi lengkap ratusan email spam diunduh hanya untuk mendeteksi OTP. Isi hanya di memori (tidak disimpan), tapi tetap lebih banyak data daripada yang dibutuhkan.
+- **Saran**: untuk email yang belum pernah dicek, pakai `snippet` dari `format=metadata` dulu; ambil `format=full` hanya jika snippet atau subjek mengandung kata kunci OTP (`otp.js:5`) dan angka.
+
+### L3. `settings.json` tidak terenkripsi dan memuat lokasi terdeteksi
+- **File**: `src/main/store.js:58` (`writeAtomic` tanpa enkripsi); isi `detected` dari `location.js:16`.
+- **Masalah**: nama kota dan koordinat (dibulatkan 0.01°, sekitar 1 km) disimpan teks biasa di `%APPDATA%`. Ini sesuai GEO-4 (presisi kota), jadi risikonya kecil. Tidak ada secret di file ini.
+- **Saran**: tidak wajib. Jika ingin lebih ketat, simpan lewat `encryptedFile` seperti catatan. Tombol "Hapus lokasi terdeteksi" (`main.js:281`) sudah berfungsi.
+
+---
+
+## Info (catatan, tidak wajib)
+
+### I1. Handler izin hanya `setPermissionRequestHandler`
+- **File**: `src/main/main.js:331`.
+- **Saran**: tambahkan `session.defaultSession.setPermissionCheckHandler(() => false)` agar pengecekan izin sinkron juga ditolak.
+
+### I2. DEP-1 dan DEP-6 belum berlaku penuh
+- `.github/dependabot.yml` dan `package-lock.json` sudah ada, tetapi belum ada repo git. Dependabot baru aktif setelah repo di GitHub. Jalankan `git init`, commit lockfile, dan push ke repo privat sebelum rilis.
+
+### I3. MediaHelper.exe tidak ditandatangani (Smart App Control)
+- Ini masalah operasional, bukan celah kode. Jalur yang benar: tandatangani `MediaHelper.exe` dengan sertifikat code-signing, atau biarkan fitur Musik nonaktif dan dijelaskan di README (sudah tertulis). Jangan memakai cara untuk melewati Smart App Control. Keputusan ada pada pengguna.
+
+---
+
+## Yang sudah sesuai persyaratan (diverifikasi dari kode)
+
+- Electron: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true` (`main.js:97-106`); `electronFuses` mematikan `runAsNode`, `NODE_OPTIONS`, dan inspect CLI (`package.json`).
+- Navigasi dan jendela baru ditolak (`main.js:109-110`); permission request ditolak (`main.js:331`); hanya `https://accounts.google.com/` dan URL Gmail tetap yang dibuka lewat `shell.openExternal` (`main.js:311, 337`).
+- IPC: setiap handler memeriksa pengirim (`main.js:216`) dan memvalidasi tipe dan panjang argumen (`main.js:204-212`).
+- CSP di `index.html:5`: `connect-src 'none'`, `object-src 'none'`, tanpa `unsafe-inline`/`unsafe-eval`.
+- Renderer: semua teks dari luar (email, lagu, catatan) lewat `textContent` (`renderer.js`); thumbnail lagu divalidasi dengan regex data-URL (`renderer.js:218`).
+- OAuth: PKCE S256 (`gmail.js:100-110`), state acak 256-bit dan dicocokkan (`gmail.js:43`), loopback `127.0.0.1` dengan port acak dan satu callback (`gmail.js:57`), timeout 2 menit, scope `gmail.readonly` (`gmail.js:8`), revoke saat logout (`gmail.js:129-149`).
+- Token: hanya di main process dan di `gmail.dat` terenkripsi DPAPI (`store.js:16-36`); renderer hanya menerima `hasSecret` berupa boolean (`gmail.js:242`). Tulis ditolak bila enkripsi tidak tersedia (`store.js:29`).
+- Catatan terenkripsi DPAPI (`store.js:66-92`), file `.dat` di `.gitignore`.
+- OTP: kode tidak disimpan; subjek dan pengirim disamarkan bila email terdeteksi OTP (`gmail.js:196-197`, `otp.js:19-21`); isi email hanya teks biasa, HTML dibuang (`otp.js:25-47`); subjek dipotong 100 karakter.
+- Log: tidak ada `console.*` di `src/`; error Gmail hanya pesan generik (`main.js:191`).
+- Lokasi: IP saja yang dikirim; hasil divalidasi dan dibulatkan (`location.js:10-17`); tidak ada koordinat di log.
+- Secret: pencarian pola (`client_secret`, `refresh_token`, `GOCSPX-`, `ya29.`, `1//`) di folder dan `app.asar` tidak menemukan nilai nyata. Hanya nama field dan contoh di dokumen.
+- Screenshot di `test-output/` (termasuk `5-gmail.png`) tidak menampilkan data email; folder itu sudah di `.gitignore`.
+- Unit test: `node --test` 9/9 lulus (termasuk PKCE, state, scope, OTP, enkripsi catatan).
+
+## Yang belum bisa saya cek
+
+- `npm audit --omit=dev` live (tidak ada akses registry).
+- Advisori Electron terbaru dan versi perbaikan `electron-builder`/`tar`.
+- Perilaku nyata di Windows: DPAPI, Smart App Control, dan `npm run e2e` (tidak dijalankan).
+- Tes OAuth dengan akun Google sungguhan (hanya tes dengan mock).
+
+---
+
+## Review ulang
+
+Dasar: kode sekarang di `src/`, `native/MediaHelper.ps1`, `package.json`; installer dan aplikasi terpasang (build 16:59); e2e rilis dan dev; `node --test` 10/10. `native/` hanya berisi `MediaHelper.ps1`; `MediaHelper.exe` tidak ada lagi di kode maupun installer, jadi hanya skrip itu yang direview.
+
+### Status temuan sebelumnya
+
+| ID | Status | Bukti |
+|----|--------|-------|
+| M1 bypass debug di rilis | **Tertutup** | `main.js:18` (`testDataDir` hanya saat `!app.isPackaged`); `main.js:335-337` keluar bila `isPackaged && debugRequested`, tanpa pengecualian. `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"`: 28/28 lulus, termasuk "build rilis menolak port debug" dengan dan tanpa `NOTCH_DATA_DIR`. |
+| M2 lokasi tanpa persetujuan | **Tertutup** | `location.js:34-35` (`mayDetect` mensyaratkan `ipConsent === true`); `main.js:169-170` tidak ada permintaan jaringan tanpa persetujuan; dialog di `index.html:27-34`; `location:consent` di `main.js:297-304`. E2e: "sebelum izin lokasi belum dideteksi", "setelah Izinkan terdeteksi", "tidak ditanya lagi setelah restart" lulus. |
+| L1 dependensi `tar`/`electron-builder` | **Diterima** (tercatat di README) | `README.md:60`. Tidak berubah. |
+| L2 isi email spam | **Tertutup** | `gmail.js:189-191`: ambil `format=metadata` dulu; `format=full` hanya bila pratinjau (header + snippet) mengandung kata kunci. |
+| L3 settings terenkripsi | **Sebagian, terbuka (baru)** | `settings.dat` sekarang DPAPI (`store.js:49-60`; `main.js:353`). Tetapi `settings.json` lama (251 byte, berisi kota dan koordinat, dengan `detected`) masih ada di `%APPDATA%\NotchWindows`. Kode tidak membacanya dan tidak menghapusnya. Lihat N5. |
+| I1 handler izin | **Tertutup** | `main.js:351-352`: `setPermissionRequestHandler` dan `setPermissionCheckHandler(() => false)`. Keduanya ada di `app.asar` build 16:59. |
+
+### Temuan baru
+
+**N1 (Sedang, terbuka): uninstaller menyimpan token Gmail.**
+- Bukti: `node_modules\app-builder-lib\templates\nsis\uninstaller.nsh:216-232`. Data aplikasi hanya dihapus bila uninstaller dijalankan dengan `--delete-app-data`, atau bila `DELETE_APP_DATA_ON_UNINSTALL` didefinisikan. `package.json` (blok `nsis`) tidak mengaturnya, jadi default-nya **menyimpan** data.
+- Dampak: `%APPDATA%\NotchWindows\gmail.dat` (refresh token, terenkripsi DPAPI untuk pengguna yang sama) tetap ada setelah uninstall. Token masih berlaku di Google sampai dicabut manual.
+- Saran: sebelum uninstall, cabut token (`gmail.logout`) dan hapus `gmail.dat`. Dua cara: (a) NSIS `customUnInstall` yang menjalankan `"$INSTDIR\Notch Windows.exe" --revoke-gmail` lalu menghapus file; atau (b) minimal, tampilkan di README: "Putuskan Gmail sebelum uninstall". Jangan hanya mengandalkan `RMDir` tanpa pencabutan.
+
+**N2 (Rendah, terbuka): entri autostart tertinggal setelah uninstall.**
+- Bukti: `main.js:283` memanggil `setLoginItemSettings({ openAtLogin })`, yang menulis `HKCU\...\CurrentVersion\Run\Notch Windows`. Template NSIS tidak menghapus nilai Run (tidak ada `CurrentVersion\Run` di template). Saat ini autostart mati dan nilai Run tidak ada di mesin ini (diverifikasi).
+- Dampak: jika autostart aktif saat uninstall, Windows mencoba menjalankan exe yang sudah hilang saat login.
+- Saran: `customUnInstall` menghapus `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Notch Windows`.
+
+**N3 (Info): path autostart.** Electron menulis path `process.execPath`. Jika aplikasi dipindah atau diperbarui ke folder lain, entri lama tidak ikut berubah. Sekarang hanya terjadi bila `autostart` aktif. Tidak ada argumen tambahan (aman).
+
+**N4 (Rendah, terbuka): helper tidak dihentikan paksa.**
+- Bukti: `media.js:65-68` `stop()` hanya menutup stdin. Helper keluar sendiri saat EOF (`MediaHelper.ps1:117` `if ($null -eq $line) { break }`), dan saat aplikasi mati paksa pipe juga tertutup, jadi proses anak tidak tertinggal selamanya. Tetapi tidak ada `child.kill()` cadangan; bila PowerShell macet (misalnya di operasi WinRT), proses bisa bertahan.
+- Saran: di `stop()`, jadwalkan `child.kill()` setelah 2 detik bila belum keluar.
+
+**N5 (Info): sisa file lama di AppData.**
+- `settings.json` (plaintext, 16:52) dan `DevToolsActivePort` (4:38 PM, port 9334) ada di `%APPDATA%\NotchWindows`. Port 9334 sudah tidak mendengarkan (diperiksa dengan netstat). `DevToolsActivePort` berasal dari uji lama yang menjalankan build rilis tanpa `NOTCH_DATA_DIR`.
+- Saran: saat start, bila `settings.json` ada, migrasikan ke `settings.dat` lalu hapus file lama. Untuk e2e, pakai `NOTCH_DATA_DIR` juga pada iterasi pertama agar tidak menulis ke AppData pengguna.
+
+**N6 (Info): helper bisa ditimpa pengguna yang sama.**
+- `%LOCALAPPDATA%\Programs\Notch Windows\resources`: ACL hanya memberi Full Control ke pemilik (pengguna), SYSTEM, dan Administrators. Pengguna Windows lain tidak punya akses tulis. Pengguna yang sama (atau malware dengan hak pengguna itu) bisa mengganti `MediaHelper.ps1`; ini sifat aplikasi per-pengguna dan tidak bisa dicegah sepenuhnya di sini. Dampaknya sama dengan malware yang sudah berjalan sebagai pengguna itu.
+
+### Review helper musik (`native/MediaHelper.ps1`, `src/main/media.js`)
+
+| Area | Hasil |
+|------|-------|
+| Pemanggilan | **Aman.** Path `powershell.exe` absolut dari `SystemRoot` (`media.js:7`); argumen dikirim sebagai array tanpa shell (`media.js:19-20`); `-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File <path>`. `RemoteSigned` hanya berlaku untuk proses ini. Path skrip dari `process.resourcesPath` atau folder proyek, bukan input pengguna (`main.js:362-364`). Bila kebijakan grup (GPO) menimpa, helper gagal dan panel musik ditandai tidak tersedia. |
+| Injeksi argumen | **Tidak ada.** Perintah stdin hanya 4 nilai (`media.js:8,62`); di skrip, `switch` berisi literal (`MediaHelper.ps1:103-107`), perintah lain menjadi no-op. Tidak ada `Invoke-Expression`, `iex`, `cmd /c`, atau `-EncodedCommand` (diperiksa dengan grep). |
+| Data ke aplikasi | Judul, artis, album, AppUserModelId, status putar, tombol prev/next, dan thumbnail base64 (maks. 4 MB, `MediaHelper.ps1:44`). Dikirim lewat stdout, hanya ke proses utama; tidak ada jaringan. Renderer menampilkan dengan `textContent`; thumbnail divalidasi regex `renderer.js` (data:image base64). Catatan: AppUserModelId dari aplikasi desktop bisa berisi path exe; hanya ditampilkan lokal dengan `.exe` dihapus. |
+| Output | JSON diserialisasi `ConvertTo-Json`, sehingga karakter kontrol di judul ter-escape. Error hanya berupa tipe `error` tanpa detail sensitif (`media.js:31-34`). |
+| Berhenti saat aplikasi ditutup | **Sebagian.** `will-quit` memanggil `media.stop()` (`main.js`, `media.js:65-68`), lalu EOF menghentikan skrip. Lihat N4 untuk cadangan kill. |
+| Encoding | ASCII saja (diperiksa). Aman untuk PowerShell 5.1 tanpa BOM. |
+| Penimpaan file | Lihat N6. |
+
+Catatan: `elevate.exe` ada di `resources` (bawaan electron-builder untuk instalasi per-mesin). Instalasi ini per-pengguna, jadi tidak dipakai di jalur normal. Tidak dianalisis lebih jauh.
+
+### Ringkasan status
+
+- **Tertutup:** M1, M2, L2, I1. Helper: pemanggilan, injeksi, data, encoding.
+- **Diterima:** L1 (di README).
+- **Terbuka:** L3 (sisa `settings.json`, lihat N5), N1 (sedang), N2, N4 (rendah), N5, N6 (info).
+- **Baru:** N1–N6.
+
+Belum dicek: uninstall sungguhan (sengaja tidak dijalankan karena mengubah mesin pengguna); `Notch Windows.exe` terpasang tidak dijalankan ulang; `npm audit` live.
+
+---
+
+## Review final
+
+**Keputusan: belum layak rilis.** Ada satu temuan sedang yang wajib diperbaiki (N7): kode OTP bisa tampil utuh di UI. Perbaikannya kecil. Setelah N7 beres dan tes ulang lulus, build bisa dirilis. Sisanya rendah atau info.
+
+Dasar: installer `dist\NotchWindows-Setup-1.0.0.exe` 18:16, SHA256 `a205966b41d93ad4b1d6daef9a1ea769c41a5dd5b0f98e629767d3f10902bc9d` (cocok dengan yang diberikan Fatih).
+
+### Verifikasi build
+
+| Cek | Hasil |
+|-----|-------|
+| `app.asar` di `dist\win-unpacked` vs source | `src/` **identik** (diff `-rq`). `package.json` di asar berbeda hanya karena electron-builder menambahkan blok `scripts` dan `build`; itu normal. |
+| `app.asar` terpasang vs dist | SHA256 sama: `da3cc29b…c8a7a`. Aplikasi terpasang = build 18:16. |
+| `MediaHelper.ps1` terpasang vs source | SHA256 sama: `3617eee9…2fda`. Tidak ada `MediaHelper.exe`. |
+| Run key `Notch Windows` di HKCU | **Tidak ada** (diperiksa). Entri lain di Run milik aplikasi lain. |
+| `node --test` | 17/17 lulus. |
+| `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` | 30/30 lulus, termasuk cek port debug. |
+| Log | Tidak ada `console.*`, `appendFile`, atau stream log di `src/` dan `native/`. |
+
+### Status temuan sebelumnya
+
+| ID | Status | Bukti |
+|----|--------|-------|
+| L3 settings terenkripsi | **Tertutup** | `store.js:49-86`: `settings.dat` DPAPI; `migrateSettings` menimpa file lama dengan nol, lalu menghapusnya. Bila enkripsi gagal, `settings.set` melempar dan file lama tidak dihapus. |
+| N1 token Gmail saat uninstall | **Sebagian** (lihat N8) | `build/installer.nsh:3-7`: `customUnInstall` melewati upgrade (`isUpdated`), menjalankan `--uninstall-cleanup`, lalu menghapus `gmail.dat*`. `main.js:339-347`: cleanup memanggil `logout()` → revoke. |
+| N2 entri Run | **Tertutup** | `installer.nsh:11-14` menghapus Run dan StartupApproved untuk kedua nama. |
+| N3 path autostart | **Tertutup** | `main.js:376`: `setLoginItemSettings` dipanggil ulang saat start bila autostart aktif. |
+| N4 kill helper | **Tertutup** | `media.js:65-80`: `stop()` menutup stdin, lalu `kill()` setelah 2 detik, plus `process.once('exit')`. |
+| N5 sisa file lama | **Tertutup** | `main.js:373-374` menghapus `DevToolsActivePort` saat start (build rilis). `settings.json` dihapus oleh migrasi. Uninstall juga menghapus keduanya (`installer.nsh:9-10`). |
+| N6 helper bisa ditimpa | **Diterima** (dicatat). ACL folder `resources` tidak berubah (pemilik, SYSTEM, Administrators). |
+| L2 isi email | **Tertutup** | `gmail.js:14-15, 114-117`: `q` mencari di sisi Gmail; `format=full` hanya untuk kandidat. Lihat N7 untuk celah di pola kata kunci. |
+| I1 handler izin | **Tertutup** | `main.js:351-352`. |
+
+### Uninstall: token dan keamanan
+
+- **Tidak bocor ke command line.** `ExecWait` hanya mengirim `--uninstall-cleanup`. Token dibaca dari `gmail.dat` oleh proses itu sendiri.
+- **Tidak bocor ke log.** Tidak ada logging di kode. Body revoke berisi token dalam POST HTTPS, bukan di URL.
+- **Tidak menggantung saat offline.** `revoke` memakai `AbortSignal.timeout(10000)` (`gmail.js:66`). Bila gagal, `logout()` tetap menghapus `gmail.dat` dan mengembalikan `revoked: false`. Proses selesai dengan `app.exit(0)` di blok `finally`.
+- **Tetapi offline berarti token tidak tercabut dan tidak ada pesan.** Itu dicatat sebagai N8.
+
+### Uji kebocoran regex OTP
+
+Saya menjalankan `summary()` dengan Gmail tiruan (fetch tiruan, tanpa jaringan) dan memeriksa subjek yang tampil di UI. Berkas uji dibuat di folder sementara dan sudah dihapus.
+
+| Subjek | OTP terdeteksi | Kode tampil di UI |
+|--------|----------------|-------------------|
+| Kode verifikasi Anda | ya | tidak (disamarkan) |
+| G-771204 is your Google verification code | ya | tidak (`G-••••`) |
+| Kode login Anda 384719 | ya | tidak (`••••`) |
+| **Your login code is 482913** | **tidak** | **ya, utuh** |
+| **Sign-in code: 591038** | **tidak** | **ya, utuh** |
+| **Your code is 220871** | **tidak** | **ya, utuh** |
+| Diskon 50% hari ini | tidak | — (bukan kode) |
+| Invoice INV-449920, Pesanan #88213 | tidak | angka tampil, tapi bukan kode OTP |
+
+Catatan: dalam output ada baris ganda untuk setiap pesan. Itu artefak dari fetch tiruan yang mengembalikan pesan yang sama untuk INBOX dan SPAM, bukan bug aplikasi.
+
+### Temuan terbuka
+
+**N7 (Sedang, wajib diperbaiki sebelum rilis): kode OTP tampil utuh di subjek.**
+- Penyebab: `otp.js:5` (`KEYWORD`) dan `gmail.js:15` (`OTP_QUERY`) tidak memuat kata `code`. Subjek seperti "Your login code is …" tidak dianggap OTP. Akibatnya subjek ditampilkan apa adanya (`gmail.js:203`, `renderer.js:248`), dan kode tidak dihitung dalam jumlah OTP.
+- Melanggar OTP-3 (tampilkan kode seminimal mungkin).
+- Saran (dua lapis, pilih keduanya):
+  1. Tambahkan `code` ke `KEYWORD` (`otp.js:5`) dan `"code"` ke `OTP_QUERY` (`gmail.js:15`), termasuk `login code`, `sign-in code`, `your code`.
+  2. Di `gmail.js:203`, samarkan angka ≥4 digit pada subjek dan pengirim untuk **semua** email, bukan hanya OTP: `maskCodes(subject)` tanpa syarat `otp`. Pengirim yang tampil pun ikut disamarkan.
+- Tambahkan kasus ini ke `test/app.test.js` (tiga subjek di atas harus tidak menampilkan digit).
+
+**N8 (Rendah): uninstall saat offline tidak memberi tahu.**
+- `installer.nsh:7` tidak memeriksa kode keluar `ExecWait` (hasilnya di `$0`). `gmail.dat` tetap dihapus, jadi token tetap berlaku di Google tanpa peringatan.
+- Saran: periksa `$0`; bila bukan 0, tampilkan `MessageBox` yang menyebut `myaccount.google.com/permissions` untuk mencabut akses manual. Jangan menunda penghapusan `gmail.dat`, karena itu menyimpan token di disk.
+
+**N9 (Info): komentar `installer.nsh:2` tidak akurat.** Kunci enkripsi `safeStorage` di Windows berasal dari DPAPI, bukan dari `Local State`. Ini tidak mengubah keamanan. `notes.dat` dan `settings.dat` sengaja dipertahankan setelah uninstall dan tetap terenkripsi DPAPI untuk pengguna yang sama.
+
+### Keputusan
+
+- **Belum layak rilis:** N7 (sedang), wajib diperbaiki dan diuji ulang (`node --test`, e2e rilis).
+- **Boleh dirilis setelah N7:** N8 dan N9 rendah/info. N8 sebaiknya masuk, karena biayanya kecil.
+- **Di luar cakupan review ini:** uninstall sungguhan (akan diuji Raffi), `npm audit` live, advisori Electron.
+
+---
+
+## Review build 18:24 (upgrade)
+
+**Keputusan keamanan: tidak ada temuan keamanan sedang atau tinggi yang terbuka.** Temuan rendah N8 bisa dirapikan tanpa menunda rilis.
+**Keputusan rilis: belum layak rilis.** Alasannya bukan keamanan, tapi bug fungsional di renderer (lihat F1) yang membuat suite e2e gagal 5 dari 28 cek.
+
+### Pencocokan file terpasang dengan build
+
+| Berkas | Terpasang | Build (`dist`) | Source |
+|--------|-----------|----------------|--------|
+| Installer | `a9b6bf1e…b096a4` (SHA256 cocok dengan yang diberikan) | sama | — |
+| `resources\app.asar` | `70c39af7…69731` | `70c39af7…69731` (sama) | `src/` identik dengan isi asar |
+| `resources\MediaHelper.ps1` | `de100702…1fcdc` | — | sudah **tidak sama** (lihat F2) |
+| `Notch Windows.exe` | `14dc50e0…26d30` | `14dc50e0…26d30` (sama) | — |
+
+### Verifikasi perbaikan
+
+| ID | Status | Bukti |
+|----|--------|-------|
+| N7 subjek OTP | **Tertutup** | `otp.js:5` (`code` masuk KEYWORD); `gmail.js:15` (OTP_QUERY); `gmail.js:207-208` (`maskCodes` untuk subjek dan pengirim di semua email). Uji kebocoran ulang (Gmail tiruan, 9 subjek OTP termasuk "Your login code is …", "Sign-in code: …", "Your code is …", "Security code …", "Sandi sekali pakai …"): **semua kode tersamarkan, 0 digit tersisa di subjek.** Catatan: skrip uji saya sempat melaporkan "8 of 9" karena pencocokan nama yang keliru; hasil di atas sudah dicek ulang per baris. Email non-OTP seperti nomor invoice juga ikut tersamarkan. Itu berlebihan tapi aman. `node --test`: 20/20 lulus; `test/app.test.js:253-257` memuat kasus N7. |
+| N8 pencabutan Gmail | **Tertutup dengan catatan** (lihat N8 di bawah) | `main.js:336-352`: kode keluar 0 (dicabut), 2 (belum dicabut), 3 (gagal). `installer.nsh:9-16`: `ExecWait` menyimpan kode keluar di `$0`; peringatan hanya bila `$0 != 0`; `/SD IDOK` berarti uninstall senyap tanpa pesan. Token tidak masuk command line (hanya `--uninstall-cleanup`), tidak ada logging, dan timeout 10 detik (`gmail.js:145`) mencegah macet saat offline. |
+| N9 Local State | **Ditarik.** Klaim saya salah. `Local State` memang berisi `os_crypt.encrypted_key` (diperiksa; hanya nama kunci yang saya baca). Kunci itu dilindungi DPAPI, jadi isi `installer.nsh:2-3` dan `RELEASE.md` benar. |
+
+### N8: HTTP 400 dianggap sudah tercabut (`gmail.js:148`)
+
+- Kode: `revoked = res.ok || res.status === 400`.
+- Google biasanya membalas 400 `invalid_token` untuk token yang sudah dicabut atau kedaluwarsa. Saya tidak bisa memverifikasi ini secara online di sandbox ini, jadi berlaku sebagai dugaan.
+- Risikonya: 400 untuk alasan lain (misalnya permintaan rusak) akan membuat aplikasi melaporkan "tercabut" padahal token masih berlaku di Google. Permintaan kami well-formed, jadi kemungkinannya kecil.
+- Saran: terima 400 hanya bila body JSON berisi `error: "invalid_token"`. Selain itu `revoked = false`. Perubahan ini kecil dan tidak memblokir rilis.
+
+### Tinjauan IPC seek (MEDIA-1)
+
+Jalur: renderer (`renderer.js:286-287`, hanya dari seret atau klik bar) → `preload.js:18` → `media:seek` (`main.js:308`, lewat `handle()` sehingga pengirim diperiksa) → `seekCommand` (`media.js:11-15`) → stdin helper.
+
+- **Validasi:** `state.active`, `state.canSeek`, dan `state.duration` berasal dari helper, bukan dari renderer. Argumen harus `Number.isInteger`, `0 ≤ s ≤ floor(duration)`. String, NaN, Infinity, dan angka besar seperti 1e21 ditolak sebelum apa pun dikirim.
+- **Injeksi:** string yang dikirim hanya `seek <bilangan bulat>`, tanpa karakter baris baru atau teks dari pengguna. Helper memakai regex ketat `^seek ([0-9]{1,6})$` (`MediaHelper.ps1:117`); perintah lain jadi no-op. Tidak ada `Invoke-Expression`.
+- **Batas di helper:** target = `StartTime + s` dan ditolak bila melewati `EndTime` (`MediaHelper.ps1:105-113`).
+- **Kegagalan:** renderer memanggil `mediaCommand('refresh')` bila seek gagal, sehingga UI kembali ke posisi nyata.
+- **Terhadap MEDIA-1:** seek menambah satu perintah dengan argumen di luar daftar `play/pause/next/previous`. Perintah ini terdefinisi dan argumennya tervalidasi, jadi saya nilai **aman**. Persyaratan `SECURITY-REQUIREMENTS.md` (MEDIA-1) perlu diperbarui agar mencantumkan seek dengan aturan validasi di atas.
+
+### Temuan fungsional (bukan keamanan) yang memblokir rilis
+
+**F1 (wajib diperbaiki, pemilik: Naufal): `ReferenceError: SHORT is not defined`.**
+- Lokasi: `src/renderer/renderer.js:145` memakai `SHORT[state.next.key]`, tapi `SHORT` tidak didefinisikan di mana pun.
+- Dampak: setiap pembaruan jadwal salat melempar error sebelum label pil diisi. Label pil tetap "—". Ini sudah ikut terpasang di build 18:24.
+- Akibat di e2e (suite dev, 23/28 lulus): "pil ringkas tampil" gagal; "tidak ada error di renderer" gagal (error berulang); "catatan dihapus" dan "panel menciut kembali" gagal, kemungkinan efek lanjutan dari error yang sama. Tidak saya pastikan satu per satu.
+- Juga gagal: "pertama dibuka: panel menanyakan izin lokasi" dan "panel melebar … (520x391)". Ukuran panel sekarang 300x226 (`main.js:14`), jadi cek ukuran di e2e sudah tidak sesuai. Penyebab pastinya belum saya pastikan.
+
+**F2 (wajib dicatat, pemilik: Naufal): source berubah setelah build 18:24.**
+- `src/main/autohide.js` (baru), `main.js`, `media.js`, `gmail.js`, `renderer.js`, `index.html`, `style.css`, dan `native/MediaHelper.ps1` (18:31) berbeda dari yang ada di `app.asar` build 18:24. Build 18:24 dan installer yang sudah terpasang **tidak** memuat fitur ini.
+- Fitur baru: auto-sembunyi panel; deteksi aplikasi layar penuh lewat `SHQueryUserNotificationState` dan Win32 (`GetForegroundWindow`, `GetWindowRect`, `MonitorFromWindow`) yang dideklarasikan di memori lewat `DefineDynamicAssembly` (tidak ditulis ke disk). Pesan baru `{type:'fullscreen'}` dari helper.
+- Saya memindai cepat, tanpa tinjauan penuh: tidak ada `exec`, `eval`, `Function(`, atau `shell.*` baru di `autohide.js`. Hook uji di `main.js:99-123` (`test-input.json`, cursor/fullscreen palsu) hanya aktif bila `NOTCH_DATA_DIR` terisi, sehingga mati di build rilis (`testInput` mengembalikan `null` untuk build terpaket). Pesan `fullscreen` dari helper diterima lewat callback internal, bukan IPC renderer.
+- Tindakan: build berikutnya harus ditinjau ulang secara penuh. Tinjauan ini hanya berlaku untuk build 18:24.
+
+### Yang belum bisa diverifikasi pada build ini
+
+- **M1 pada build ini (port debug rilis):** kode tidak berubah (`main.js:408-410`), tetapi cek e2e rilis belum bisa dijalankan. Aplikasi terpasang sedang aktif (sejak 18:27) dan memegang kunci instance tunggal pada profil `%APPDATA%\NotchWindows` yang juga dipakai build rilis (karena build rilis mengabaikan `NOTCH_DATA_DIR`). Uji rilis di `scripts/e2e.js` bisa menjalankan aplikasi dengan profil asli. Saran: tutup aplikasi, lalu jalankan cek port debug rilis, atau ubah `e2e.js` agar build rilis hanya menjalankan cek port debug tanpa profil.
+- **Uninstall:** tidak dijalankan (sesuai instruksi; untuk Raffi).
+- **`npm audit` live**, advisori Electron.
+
+### Keputusan
+
+- **Keamanan:** tidak ada temuan sedang atau tinggi yang terbuka. N7 tertutup. N8 rendah (saran pada `gmail.js:148`). N9 ditarik. Seek aman, dengan pembaruan MEDIA-1.
+- **Rilis:** **belum layak.** Blokir: F1 dan suite e2e harus lulus penuh (28/28). Setelah F1 beres, jalankan ulang suite dan cek port debug rilis dengan aplikasi tertutup. Setelah itu build bisa dirilis dari sisi keamanan.
+
+---
+
+## Review build 18:44
+
+**Keputusan rilis: belum layak.** Satu blokir keamanan baru (N10): kode OTP yang terlihat seperti tanggal atau tahun tidak tersamarkan, padahal aturan Anda mewajibkan kode 6–8 digit tersamarkan. Perbaikannya kecil. Sisanya tidak memblokir. Uji port debug rilis belum dijalankan (lihat bagian "Belum dicek").
+
+### Pencocokan file
+
+| Berkas | Hasil |
+|--------|-------|
+| Installer `NotchWindows-Setup-1.0.0.exe` 18:44 | SHA256 `33ae0831…eb3053` **cocok** dengan yang diberikan Fatih. Isi installer tidak saya ekstrak (tidak ada 7z); pencocokan isinya lewat `dist` yang dibangun pada menit yang sama. |
+| `dist\win-unpacked\resources\app.asar` 18:44 | `src/` dan `assets/` identik dengan source saat ini (diff `-rq`). |
+| `resources\MediaHelper.ps1` build | SHA256 `3a78f86e…` **sama** dengan `native/MediaHelper.ps1` saat ini. |
+| `Notch Windows.exe` (dist) | Dibangun 18:44. |
+| Aplikasi terpasang | **Masih 18:24** (Nadin sedang memasang upgrade). Empat proses `Notch Windows` aktif. Belum dicocokkan. |
+
+### Verifikasi perbaikan dan bagian baru
+
+| Item | Status | Catatan |
+|------|--------|---------|
+| F1 `SHORT is not defined` | **Tertutup** | Tidak ada lagi `SHORT` di `src/`. |
+| N8 (`gmail.js:37`) | **Tertutup** | Hanya `400` dengan `error === "invalid_token"` yang dianggap tercabut. Galat lain, termasuk body non-JSON, dianggap gagal (`.catch(() => ({}))`). |
+| autohide (`autohide.js`) | **Aman** | Murni logika waktu dan posisi; tidak ada I/O, jaringan, atau proses. Sembunyi saat layar penuh atau `userHidden`. |
+| Deteksi fullscreen Win32 | **Aman** | Lihat detail di bawah. Tidak ada proses atau skrip baru: masih proses helper yang sama. |
+| Polling kursor (`main.js:113-133`, 60 ms) | **Aman** | Membaca posisi kursor secara lokal, tidak dicatat, tidak dikirim. Hook uji (`testInput`) hanya aktif bila `testDataDir` terisi, yaitu mode dev (`main.js:99-110`); pada build terpaket `testDataDir` null, jadi hook tidak aktif. |
+| `setShape` dan klik tembus (`main.js:67-69`) | **Aman (statis)** | Mode pill: bentuk 160×30; mode open: `setShape([])`, yang menurut dokumentasi Electron mengembalikan jendela ke persegi. Klik di luar pill diteruskan ke aplikasi di bawahnya. Verifikasi runtime belum dilakukan. |
+| Parallax (`renderer.js:98-131`) | **Aman** | Hanya perhitungan `transform` CSS dari posisi kursor di dalam panel. Tidak ada `innerHTML`, tidak ada jaringan, dan `prefers-reduced-motion` dihormati. |
+| Hover tab (`renderer.js:79-96`) | **Aman** | Hanya memanggil `showView` lokal. |
+| Aset baru | **Aman** | `assets/kaaba.webp` masuk asar dan identik dengan source; tanpa metadata GPS atau pengarang (diperiksa). `design/` tidak masuk asar maupun installer. |
+| CSP | **Tidak berubah** | `index.html:5`: `connect-src 'none'`, `img-src 'self' data:`. Latar `url("../../assets/kaaba.webp")` lolos CSP. |
+
+### Deteksi fullscreen Win32 (`MediaHelper.ps1`)
+
+- **Cara memanggil:** P/Invoke dideklarasikan lewat `DefineDynamicAssembly` dan `DefinePInvokeMethod` di memori (`Run`, tidak ditulis ke disk). DLL yang dipakai hanya sistem: `shell32.dll` (`SHQueryUserNotificationState`) dan `user32.dll` (`GetForegroundWindow`, `GetWindowRect`, `GetClassName`, `GetWindowLong`, `MonitorFromWindow`, `GetMonitorInfo`).
+- **Hanya membaca:** tidak ada panggilan yang mengubah jendela atau proses lain.
+- **Tidak ada proses atau skrip baru:** tetap satu helper PowerShell yang sama, dengan argumen yang sama (`media.js:26`).
+- **Data:** hasilnya hanya boolean `{type:'fullscreen', value}` ke stdout helper, lalu ke `onFullscreen` di proses utama (`media.js:42`). Tidak sampai ke renderer lewat IPC. Nama kelas jendela dibaca hanya untuk dibandingkan di memori dan tidak dicatat.
+- **Catatan minor (Info):** buffer `AllocHGlobal` (16 dan 40 byte) tidak dibebaskan. Hanya sekali per proses helper, tidak berpengaruh ke keamanan.
+
+### Seek (ulang, sejak 18:24)
+
+Tidak berubah sejak tinjauan 18:24, dan tetap aman: validasi di `media.js:11-15`, regex helper `^seek ([0-9]{1,6})$` (`MediaHelper.ps1:176`), dan target dibatasi `EndTime` (`MediaHelper.ps1:169`). Perubahan `media.js` 18:31 hanya menambahkan `onFullscreen`.
+
+### Uji kebocoran OTP (bagian Bug #3)
+
+Setiap kasus diuji dalam satu run tersendiri (satu pesan per Gmail tiruan), sehingga tidak ada kontaminasi antar kasus. Uji dibuat di folder sementara dan sudah dihapus.
+
+| Subjek | OTP | Hasil yang tampil | Status |
+|--------|-----|-------------------|--------|
+| Kode verifikasi Anda (kode di body) | ya | Kode verifikasi Anda | ok (kode tidak di subjek) |
+| Your verification code is 7751234 | ya | …is •••• | ok (7 digit) |
+| Kode: 90211833 | ya | Kode: •••• | ok (8 digit) |
+| Verification code 1234 | ya | …code •••• | ok (4 digit) |
+| Kode OTP 12345 | ya | Kode OTP •••• | ok (5 digit) |
+| Sign-in code: 591038 | ya | Sign-in code: •••• | ok |
+| Your login code 384 719 | ya | …code •••• | ok (3+3) |
+| G-771204 is your Google verification code | ya | •••• is your Google … | **ok, pola G-XXXXXX tersamarkan** |
+| Kode AB12CD untuk login | ya | Kode •••• untuk login | ok (alfanumerik) |
+| Sandi sekali pakai 662017 | ya | …pakai •••• | ok |
+| Security code 553311 | ya | Security code •••• | ok |
+| Kode login 4821 | ya | Kode login •••• | ok |
+| **Kode login 20240517** | **tidak** | **Kode login 20240517** | **BOCOR (N10)** |
+| **Kode login 2024** | **tidak** | **Kode login 2024** | **BOCOR (N10)** |
+| Login 482913 dari perangkat baru | tidak | Login •••• dari … | ok |
+| Tagihan 482913 jatuh tempo | tidak | Tagihan •••• … | ok |
+| Kode promo 123456 | tidak | Kode promo •••• | ok |
+| Verify your email, order 482913 | tidak | …order •••• | ok |
+| Kode ref G-123456 | tidak | Kode ref •••• | ok |
+| Your PIN is 4821 | tidak | Your PIN is 4821 | **BOCOR (N11)** (4 digit, tanpa kata kunci) |
+| Total Rp 482913 | tidak | Total Rp 482913 | tampil (uang, disengaja) |
+
+Ringkasan: 6–8 digit dan pola `G-XXXXXX` tersamarkan di semua kasus kecuali yang terlihat seperti tahun atau tanggal (N10).
+
+### Temuan baru
+
+**N10 (Sedang, blokir rilis): kode yang terlihat seperti tahun atau tanggal tidak tersamarkan.**
+- Penyebab: `otp.js:19-21` (`isDateLike`) menganggap `19xx`/`20xx` (4 digit) dan `20YYMMDD` (8 digit) sebagai tanggal, sehingga `looksLikeCode` gagal. Akibatnya email dengan kata kunci tetapi kodenya seperti tanggal **tidak** dianggap OTP (`otp.js:32-33`), dan masking non-OTP (`otp.js:48-60`) juga melewatinya karena `isDateLike`.
+- Dampak: kode 8 digit berpola `20YYMMDD` atau 4 digit `19xx`/`20xx` tampil utuh di subjek. Peluangnya kecil, tapi melanggar aturan Anda (6–8 digit harus tersamarkan).
+- Saran: bila subjek memuat kata kunci OTP (`KEYWORD`), jangan terapkan pengecualian tanggal. Pada `maskCodes(…, false)`, jika `hasKeyword(text)`, samarkan semua deret 4–8 digit. Lalu tambahkan kasus `Kode login 20240517` dan `Kode login 2024` ke `test/app.test.js`.
+
+**N11 (Rendah): kode 4 digit tanpa kata kunci tampil.**
+- Contoh: `Your PIN is 4821`. Di luar aturan 6–8 digit, dan email semacam ini bukan OTP menurut definisi. Tidak wajib, tapi perbaikan N10 juga bisa menyamarkan 4 digit bila ada kata sandi seperti `PIN`/`password`.
+
+### Keputusan
+
+- **Keamanan (kode baru, fullscreen, polling, setShape, parallax, aset):** tidak ada temuan keamanan baru selain N10 dan N11.
+- **Rilis: belum layak** karena N10. Setelah N10 diperbaiki dan kasus uji ditambahkan, build bisa dirilis dari sisi keamanan.
+
+### Belum dicek
+
+- **Uji port debug rilis:** tidak dijalankan. Aplikasi terpasang (18:24) masih aktif dengan empat proses dan memegang kunci instance tunggal. `Notch Windows.exe` di `dist` memakai profil asli (`NOTCH_DATA_DIR` diabaikan build terpaket), jadi menjalankannya sekarang bentrok dengan kunci atau menyentuh data pengguna. Sesuai instruksi, menunggu kabar Fatih setelah Nadin selesai.
+- **Verifikasi runtime** untuk `setShape` (klik tembus) dan parallax: belum.
+- **Aplikasi terpasang vs build 18:44:** belum, karena upgrade belum selesai.
+- **Uninstall:** tidak dijalankan (untuk Raffi).
+- **`npm audit` live** dan advisori Electron: belum.
+- **e2e dev:** 60/60 lulus (data sementara, tidak menyentuh profil asli). `e2e-media` tidak dijalankan karena menjeda musik pengguna.
+
+---
+
+## Review build 18:56 (statis)
+
+**Keputusan (bagian statis): belum layak rilis.** Satu temuan sedang baru (N12): nomor referensi bisa membocorkan kode OTP di kasus sempit. Perbaikannya satu baris dan sejalan dengan N10 yang sudah diblokir. Setelah itu, bagian statis layak. Bagian runtime menunggu kabar Fatih setelah Nadin selesai.
+
+### Pencocokan file
+
+| Berkas | Hasil |
+|--------|-------|
+| Installer `NotchWindows-Setup-1.0.0.exe` 18:56 | SHA256 `cbe63259…4b97a12` **cocok** dengan yang diberikan. Isinya tidak diekstrak (tanpa 7z). |
+| `dist\win-unpacked\resources\app.asar` 18:55 | `src/` dan `assets/` identik dengan source saat ini. |
+| `app.asar` terpasang (18:56) | SHA256 prefix `ab3d08f8…` **sama** dengan `dist`. |
+| `MediaHelper.ps1` build | `3a78f86e…` **sama** dengan `native/MediaHelper.ps1`. |
+| `npm test` | 28/28 lulus. |
+
+### Verifikasi perbaikan
+
+| ID | Status | Bukti |
+|----|--------|-------|
+| N10 kode seperti tahun/tanggal | **Tertutup** | `otp.js:34-37`: jika kata kunci ada di subjek, pengirim, atau cuplikan, email dianggap OTP bila ada deret 4+ digit (`ANY_CODE`) atau kode `G-…`, tanpa pengecualian tanggal. Uji: `Kode login 20240517` dan `Kode login 2024` → tersamarkan. |
+| N11 PIN, passcode, kode akses | **Tertutup** | `otp.js:5` (KEYWORD) dan `otp.js:12` (ALNUM) memuat `pin`, `passcode`, `kode akses`, `kode keamanan`. Uji: `Your PIN is 4821`, `PIN 482913`, `Passcode 4821 …`, `Kode akses 662017` → tersamarkan. |
+| Pengecualian nomor referensi | **Sebagian: ada celah (N12)** | Lihat di bawah. |
+
+### Uji kebocoran OTP (satu pesan per run)
+
+| Subjek (body/cuplikan/pengirim) | Hasil tampil | Status |
+|---|---|---|
+| Kode verifikasi Anda (kode 482913 di body) | Kode verifikasi Anda | ok (kode tidak di subjek) |
+| Kode login 20240517 | Kode login •••• | ok (N10) |
+| Kode login 2024 | Kode login •••• | ok (N10) |
+| Your PIN is 4821 | Your PIN is •••• | ok (N11) |
+| PIN 482913 | PIN •••• | ok (N11) |
+| Passcode 4821 untuk masuk | Passcode •••• untuk masuk | ok (N11) |
+| Kode akses 662017 | Kode akses •••• | ok (N11) |
+| **Order #123456 kode login 482913** | Order #•••• kode login •••• | ok |
+| **Resi 20240517 OTP** | Resi •••• OTP | ok |
+| Kode login 482913 | Kode login •••• | ok |
+| Login 482913 dari perangkat baru (tanpa kata kunci) | Login •••• dari perangkat baru | ok |
+| G-771204 is your Google verification code | •••• is your Google verification code | ok (G-XXXXXX) |
+| Kode AB12CD untuk login | Kode •••• untuk login | ok (alfanumerik) |
+| Your login code 384 719 | Your login code •••• | ok (3+3) |
+| Kode: 90211833 | Kode: •••• | ok (8 digit) |
+| Verification code 1234 | Verification code •••• | ok (4 digit) |
+| Kode promo 123456 | Kode promo •••• | ok (over-mask) |
+| Kode ref G-123456 | Kode ref •••• | ok |
+| Verify your email, order 482913 | (masked) | ok |
+| Hai (cuplikan: "Kode Anda 482913") | Hai | ok (kata kunci di cuplikan) |
+| Hai (pengirim: "Kode 482913") | pengirim tersamarkan | ok (kata kunci di pengirim) |
+| **Order #482913 dikirim** (body: "Kode verifikasi: " tanpa angka) | **Order #482913 dikirim** | **BOCOR (N12)** |
+| Order #482913 untuk login (tanpa kata kunci sama sekali) | tampil | disengaja (nomor referensi) |
+| No. 482913 - login / Tagihan 482913 jatuh tempo / Pesanan #88213 | tampil | disengaja |
+| Pembayaran 20240517 berhasil (tanpa kata kunci) | tampil | disengaja (tanggal) |
+| Total Rp 482913 | tampil | disengaja (nominal) |
+
+Ringkasan: 6–8 digit dan `G-XXXXXX` tersamarkan di semua kasus OTP. Kata kunci di subjek, pengirim, atau cuplikan membuat semua angka tersamarkan. Nomor referensi hanya terbaca bila email tidak memuat kata kunci di subjek, pengirim, atau cuplikan.
+
+### Analisis penyalahgunaan pengecualian nomor referensi
+
+**Bisa disalahgunakan, tapi sempit.** Pengecualian (`otp.js:54`, `REFERENCE_BEFORE`, dipakai di `otp.js:65`) hanya berlaku di jalur masking non-OTP. Ia gagal bila:
+1. Kode ditulis setelah penanda (`#`, `No.`, `Order`, `Resi`, `Tagihan`, dan seterusnya) di subjek, **dan**
+2. Subjek, pengirim, dan cuplikan tidak memuat kata kunci, **dan**
+3. Body memuat kata kunci tetapi **tidak memuat angka sama sekali**, sehingga `isOtp` (`otp.js:38-40`) tetap `false`.
+
+Contoh `Order #482913 dikirim` dengan body `Kode verifikasi: ` tampil utuh. Kasus ini jarang, tetapi pengirim bisa membuatnya, dan melanggar aturan 6–8 digit tersamarkan.
+
+**N12 (Sedang, blokir rilis): pengecualian referensi tetap berlaku padahal email memuat kata kunci di body.**
+- Penyebab: `gmail.js:207-208` memanggil `maskCodes(subject, otp)` dengan `otp` saja, tanpa melihat kata kunci di body.
+- Saran (satu baris, dua pemanggilan): `const hide = otp || hasKeyword(body);` lalu `maskCodes(subject, hide)` dan `maskCodes(from, hide)`. Dengan begitu, pengecualian referensi hanya berlaku bila tidak ada kata kunci sama sekali di email.
+- Tambahkan uji `Order #482913 dikirim` + body `Kode verifikasi: ` → tersamarkan, dan `Order #482913 untuk login` tanpa kata kunci → tetap terbaca.
+
+### Keputusan (bagian statis)
+
+- **N10 dan N11: tertutup.**
+- **N12: sedang, blokir rilis.** Setelah satu baris perbaikan dan uji tambahan, bagian statis layak.
+- Pengecualian nomor referensi itu sendiri (tanpa kata kunci sama sekali) tidak membocorkan OTP sesuai definisi. Ini keputusan desain yang disetujui Fatih.
+
+### Belum dicek (runtime, menunggu kabar Fatih setelah Nadin selesai)
+
+- Port debug rilis (aplikasi terpasang masih berjalan; build terpaket mengabaikan `NOTCH_DATA_DIR`, jadi uji rilis memakai profil asli).
+- Klik tembus (`setShape`) dan parallax.
+- Isi installer (tidak diekstrak).
+- Uninstall (untuk Raffi), `npm audit` live.
+
+## Review build 19:57 (final)
+
+**Keputusan: layak rilis dari sisi keamanan**, dengan dua catatan di bawah. Semua temuan sedang sudah tertutup. N12 tertutup, dan uji runtime rilis lulus.
+
+### Pencocokan file
+
+| Berkas | Hasil |
+|--------|-------|
+| Installer `NotchWindows-Setup-1.0.0.exe` | SHA256 `10ef4b15…79a2ac` **cocok** dengan yang diberikan. Isinya tidak diekstrak (tanpa 7z). |
+| `dist\win-unpacked\resources\app.asar` | SHA256 prefix `dcffd01b…` **sama** dengan `app.asar` terpasang. |
+| `src/` dan `assets/` dibanding asar | 12 berkas `src/`, semua **identik** (diekstrak ke folder sementara, lalu dihapus). |
+| `npm test` | **29/29 lulus**, termasuk uji N12 (`test/app.test.js:454`). |
+
+### Hook uji mati di build terpaket
+
+- `main.js:21`: `testDataDir = app.isPackaged ? null : …`. Di build terpaket, `testInput()` (`main.js:113-114`) mengembalikan `null`, sehingga `cursorPoint()` memakai kursor asli.
+- Bukti runtime: hover dengan kursor asli membuka panel (`618,0-918,226`) dan menutupnya lagi setelah kursor pergi (`688,0-848,38`). Tidak ada file uji yang dipakai.
+
+### Uji runtime (build rilis, aplikasi terpasang ditutup dulu atas izin Fatih)
+
+| Uji | Hasil |
+|-----|-------|
+| Port debug di rilis (`--remote-debugging-port=9333`) | Proses keluar dengan **exit 1**, tidak ada port yang listen. |
+| Pipe debug (`--remote-debugging-pipe`) | Keluar dengan **exit 1**. |
+| Klik tembus (`setShape`, `main.js:74`) | Pill 160×30 (region `0,0-160,30`). Titik di dalam region (768,10) mengenai notch. Titik di dalam kotak jendela tetapi di luar region (700,35) dan (840,33) mengenai desktop (`Progman`). **Lulus.** |
+| Parallax | Kontrol: kursor sama, selang 1,5 s, berbeda **3 dari 7.600** sampel piksel (noise timer). Kursor dipindah: berbeda **47 dari 7.600**. Ada perubahan kecil, tetapi bukti ini **lemah**; saya tidak bisa memastikan efeknya dari screenshot. Kode `renderer.js:98-131` hanya memakai `transform` CSS. |
+
+### N12 dan tabel kebocoran OTP
+
+Memakai `isOtp`, `hasKeyword`, dan `maskCodes(subject, hide)` dengan `hide = otp || hasKeyword(body) || hasKeyword(snippet)`, seperti `gmail.js:210-213`.
+
+| Subjek (body/cuplikan) | Tampil | Status |
+|---|---|---|
+| Order #482913 dikirim (body "Kode verifikasi: ") | Order #•••• dikirim | **ok (N12 tertutup)** |
+| Order #482913 dikirim (body "Kode verifikasi: 482913") | Order #•••• dikirim | ok |
+| Order #482913 dikirim (cuplikan "Kode verifikasi") | Order #•••• dikirim | ok |
+| Order #482913 untuk login (tanpa kata kunci) | tampil | disengaja |
+| Kode login 20240517 / Kode login 2024 | Kode login •••• | ok (N10) |
+| Your PIN is 4821 / PIN 482913 / Passcode 4821 untuk masuk / Kode akses 662017 | tersamarkan | ok (N11) |
+| Resi 20240517 OTP | Resi •••• OTP | ok |
+| Order #123456 kode login 482913 | Order #•••• kode login •••• | ok |
+| Pesanan #88213 dikirim / Pembayaran 20240517 berhasil / Total Rp 482913 / No. 482913 - login / Tagihan 482913 jatuh tempo | tampil | disengaja (tanpa kata kunci) |
+
+Hasil: 6–8 digit dan kode `G-XXXXXX` tersamarkan di semua kasus OTP. Tidak ada kebocoran dalam tabel ini.
+
+### Pemeriksaan IPC
+
+- Ada 19 handler `ipcMain` (`handle()` di `main.js:324`, memeriksa pengirim dan membatasi tipe dan panjang argumen): `init`, `window:pin`, `window:collapse`, `window:animated`, `window:editing`, `notes:list/add/update/remove`, `settings:save`, `location:forget`, `location:consent`, `media:command`, `media:seek`, `gmail:setClient/login/logout/refresh/open`.
+- Preload (`preload.js`) hanya memanggil `invoke` dan `on` yang dibungkus dengan nama kanal tetap. `ipcRenderer` tidak diekspor mentah.
+- Catatan: saya tidak punya daftar handler tertulis dari build sebelumnya, jadi "tidak ada handler baru" saya nyatakan dari membaca kode, bukan dari diff.
+
+### Catatan keputusan
+
+1. **`npm audit --omit=dev` belum dijalankan live** (tidak ada akses registry). Temuan L1 hanya di rantai dev `electron-builder`, dan sudah diterima di README. Jalankan sekali saat online sebelum rilis, sesuai DEP-2.
+2. **Uninstall** belum diuji (untuk Raffi). Advisori Electron juga belum dicek.
+
+### Belum dicek
+
+- Isi installer (tidak diekstrak).
+- Uninstall sungguhan (Raffi).
+- `npm audit` live dan advisori Electron.
+
+## Pasca-login Gmail (build 19:57, akun Gmail asli tersambung)
+
+Batasan: isi email tidak dibuka, token tidak didekripsi, dan akun Google pengguna tidak diakses.
+
+| No | Poin | Hasil | Bukti |
+|----|------|-------|-------|
+| 1 | Penyimpanan terenkripsi | **Lulus** | `gmail.dat` (316 byte) diawali `v10` (format safeStorage/DPAPI). Pencarian pola token dan secret (`refresh_token`, `access_token`, `client_secret`, `ya29.`, `1//`, `GOCSPX`, `Bearer`) di seluruh `%APPDATA%\NotchWindows` (rekursif, termasuk `settings.dat`, `Local State`, Local Storage, Code Cache, GPUCache, Session Storage, Network): **0 berkas cocok**. |
+| 2 | Log, command line, source, dist | **Lulus** | Tidak ada file log di `%APPDATA%\NotchWindows`. `console.*` di `src/`: 0. Command line 4 proses: tidak ada pola token, hanya flag Chromium standar. Source dan asar: hanya nama field (`client_secret`, `access_token`, `refresh_token`), tanpa nilai. Tidak ada client ID atau secret literal di source. Tiga match `1//` di `Notch Windows.exe` berupa string 15–17 karakter tanpa kata kunci auth di sekitarnya, bukan token. |
+| 3 | Scope | **Lulus** | Satu-satunya scope: `https://www.googleapis.com/auth/gmail.readonly` (`src/main/gmail.js:8`), dipakai di URL otorisasi (`gmail.js:110`). |
+| 4 | Port loopback setelah login | **Lulus** | Server dibuat dengan `listen(0, '127.0.0.1')` (`gmail.js:59`) dan ditutup setelah callback atau timeout (`gmail.js:38`). Tidak ada socket LISTEN yang dimiliki proses Notch (`Get-NetTCPConnection` dan `netstat`). |
+| 5 | Pindai sebelum push | **Belum siap push** | Lihat temuan di bawah. |
+
+### Catatan dari poin 1
+
+- `%TEMP%` berisi 93 folder sisa uji `notch-test-*` dan `notch-e2e-*`. Pencarian rekursif di sana: 0 cocok. Namun `notch-e2e-zivPBb` memuat `gmail.dat`, `settings.dat`, dan `test-input.json` dari profil uji. Disarankan dibersihkan; saya tidak menghapusnya.
+
+### Pindai repo sebelum push (commit `dab0e68`, branch `main`, 57 file, sekitar 21,7 MB)
+
+**Harus diubah atau dikeluarkan sebelum push:**
+- `QA-REPORT.md` baris 5: path user Windows lokal. Ganti dengan `C:\Users\<user>\...`.
+- `QA-REPORT.md` baris 120: path user lokal dan path folder agent. Hapus atau samarkan.
+
+**Perlu peninjauan manusia (belum saya buka):**
+- `screenshots/` (7 PNG) dan `design/*.png` (sekitar 17 MB dari total). Isinya tidak saya periksa karena aturan tidak membaca isi email. Yang perlu dilihat: `screenshots/4-gmail.png` (mungkin memuat email asli) dan `screenshots/1-salat.png` (mungkin memuat kota atau lokasi). Bila ada data asli, ganti dengan data demo atau keluarkan dari repo.
+
+**Sudah aman:**
+- `.gitignore` sudah memuat `node_modules/`, `dist/`, `test-output/`, `.env`, `.env.*`, `client_secret*.json`, `credentials*.json`, `token*.json`, dan `*.dat`. Tidak ada berkas dari daftar itu yang ter-track.
+- Tidak ada secret, token, atau email pengguna di file yang ter-track. Pencarian nama pengguna, domain email, dan pola token: nihil (kecuali nama field dan teks contoh di dokumen review).
+
+**Disarankan ditambahkan ke `.gitignore`:** `*.log`, `*.wav` (`QA-REPORT.md:120` menyebut audio uji), dan `screenshots/` bila tidak lolos peninjauan.
+
+### Temuan baru (informasi, tidak memblokir)
+
+- **Flag `--allow-file-access-from-files` pada proses renderer.** Terlihat di command line proses renderer. Tidak ada di source; `webSecurity: true` (`src/main/main.js:182`). String flag itu ada di biner Electron, jadi kemungkinan default Electron saat `loadFile` (`main.js:191`), tetapi belum saya konfirmasi. Dampak: renderer bisa membaca berkas `file://` lain. Mitigasi yang ada: CSP `connect-src 'none'` dan sandbox. Minta Naufal memverifikasi.
+
+### Belum dicek
+
+- Isi screenshot dan `design/*.png` (perlu peninjauan manusia).
+- Uninstall (Raffi), `npm audit` live, dan advisori Electron.

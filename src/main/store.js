@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { DEFAULTS: ADZAN_DEFAULTS } = require('./adzan');
 
 function writeAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -42,7 +43,8 @@ const DEFAULT_SETTINGS = {
   ipConsent: null,
   ihtiyat: true,
   notifications: true,
-  autostart: false
+  autostart: false,
+  ...ADZAN_DEFAULTS
 };
 
 // Pengaturan memuat lokasi, jadi ikut dienkripsi.

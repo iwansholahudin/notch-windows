@@ -1,8 +1,9 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Notification, Tray, Menu, nativeImage, session, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Notification, Tray, Menu, nativeImage, session, protocol, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const appProtocol = require('./appProtocol');
+const adzan = require('./adzan');
 const prayer = require('./prayer');
 const location = require('./location');
 const { settingsStore, migrateSettings, notesStore, encryptedFile } = require('./store');
@@ -33,6 +34,11 @@ let ready = false;
 let userHidden = false;
 let fullscreen = false;
 let loginBusy = false;
+let dialogBusy = false;
+let adzanId = 0;
+let adzanCmd = null; // perintah putar terakhir; dikirim lagi lewat init bila renderer belum siap
+let adzanVersion = Date.now();
+const adzanPlayed = new Set(); // per waktu salat per hari; tidak pernah dikosongkan
 let seenOtp = null; // id email OTP yang sudah diketahui (hanya di memori)
 const autohide = createAutohide();
 // Hover tab terkunci sejak panel muncul sampai kursor ASLI bergerak setelah animasi buka selesai.
@@ -47,9 +53,10 @@ let gmailTimer;
 let gmailGeneration = 0;
 const notified = new Set();
 
+const adzanDir = () => path.join(app.getPath('userData'), 'adzan');
 const dataFile = (name) => path.join(app.getPath('userData'), name);
 const rendererUrl = appProtocol.PAGE_URL;
-protocol.registerSchemesAsPrivileged([{ scheme: appProtocol.SCHEME, privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: appProtocol.SCHEME, privileges: { standard: true, secure: true, stream: true } }]);
 
 function send(channel, value) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, value);
@@ -151,7 +158,7 @@ function watchCursor() {
       inZone: inside(cursor, triggerZone(area)),
       inWindow: mode !== 'hidden' && inside(cursor, bounds(mode)),
       // Pengecualian: disematkan, sedang mengetik, atau ada dialog.
-      hold: pinned || editing || loginBusy || location.needsConsent(settings.get()),
+      hold: pinned || editing || loginBusy || dialogBusy || location.needsConsent(settings.get()),
       pinned,
       hidden: userHidden || full
     });
@@ -176,6 +183,7 @@ function createWindow() {
     icon: path.join(root, 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      autoplayPolicy: 'no-user-gesture-required', // adzan otomatis tanpa klik
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -240,7 +248,7 @@ function activeLocation() {
 
 function prayerState() {
   const loc = activeLocation();
-  const { today, next } = prayer.schedule(new Date(), loc.lat, loc.lon, settings.get().ihtiyat);
+  const { today, next } = prayer.schedule(clock(), loc.lat, loc.lon, settings.get().ihtiyat);
   return { today, next, city: loc.city, source: loc.source };
 }
 
@@ -248,13 +256,41 @@ function notify(title, body) {
   if (Notification.isSupported()) new Notification({ title, body, icon: path.join(root, 'assets', 'icon.png') }).show();
 }
 
+// Waktu sekarang; mode dev boleh menggantinya lewat file uji (rilis mengabaikannya).
+function clock() {
+  const test = testInput();
+  return new Date(test && typeof test.now === 'number' ? test.now : Date.now());
+}
+
+const isFullscreen = () => {
+  const test = testInput();
+  return test && typeof test.fullscreen === 'boolean' ? test.fullscreen : fullscreen;
+};
+
+function adzanSource() {
+  const custom = settings.get().adzanCustom;
+  if (custom && fs.existsSync(path.join(adzanDir(), adzan.CUSTOM_FILE))) return `${appProtocol.CUSTOM_ADZAN}?v=${adzanVersion}`;
+  return fs.existsSync(path.join(root, 'assets', 'adzan', 'adzan-makkah.mp3')) ? appProtocol.DEFAULT_ADZAN : null;
+}
+
+// Pemutaran dilakukan renderer, yang tetap hidup walau jendela tersembunyi.
+function playAdzan(volume, seconds = 0) {
+  const src = adzanSource();
+  if (!src) return false;
+  adzanCmd = { id: ++adzanId, src, volume, seconds, at: Date.now() };
+  send('adzan', adzanCmd);
+  return true;
+}
+
 function prayerTick() {
-  const now = new Date();
+  const now = clock();
   const state = prayerState();
   for (const item of prayer.due(now, state.today, notified)) {
     notified.add(`${item.key}:${item.time}`);
     if (settings.get().notifications) notify(`Waktu ${item.name}`, `Sudah masuk waktu ${item.name} untuk ${state.city}.`);
     flash(`Waktu ${item.name}`);
+    const decision = adzan.plan({ item, settings: settings.get(), fullscreen: isFullscreen(), played: adzanPlayed });
+    if (decision.play) playAdzan(decision.volume);
   }
   send('prayer', state);
 }
@@ -336,6 +372,7 @@ function settingsView() {
     ihtiyat: s.ihtiyat,
     notifications: s.notifications,
     autostart: s.autostart,
+    adzan: { enabled: s.adzanEnabled, prayers: s.adzanPrayers, volume: s.adzanVolume, quietFullscreen: s.adzanQuietFullscreen, custom: s.adzanCustom },
     needsConsent: location.needsConsent(s)
   };
 }
@@ -346,7 +383,8 @@ function registerIpc() {
     prayer: prayerState(),
     settings: settingsView(),
     gmail: gmailView(),
-    media: media.get()
+    media: media.get(),
+    adzan: adzanCmd && Date.now() - adzanCmd.at < 15000 ? adzanCmd : null
   }));
 
   handle('window:pin', (value) => {
@@ -380,12 +418,41 @@ function registerIpc() {
       },
       ihtiyat: input.ihtiyat === true,
       notifications: input.notifications === true,
-      autostart: input.autostart === true
+      autostart: input.autostart === true,
+      ...adzan.parseSettings(input, settings.get())
     });
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.get().autostart });
     notified.clear();
     refreshLocation();
     send('prayer', prayerState());
+    return settingsView();
+  });
+  handle('adzan:test', (volume) => {
+    if (!playAdzan(Math.round(number(volume, 0, 100)), adzan.TEST_SECONDS)) throw new Error('Berkas adzan tidak ditemukan');
+  });
+  handle('adzan:choose', async () => {
+    const test = testInput();
+    let file;
+    if (test && test.chooseFile) {
+      file = test.chooseFile; // hanya mode dev (testInput() selalu null di build rilis)
+    } else {
+      dialogBusy = true;
+      try {
+        const picked = await dialog.showOpenDialog({ title: 'Pilih suara adzan (.mp3, maks. 20 MB)', properties: ['openFile'], filters: [{ name: 'MP3', extensions: ['mp3'] }] });
+        if (picked.canceled || !picked.filePaths[0]) return null;
+        file = picked.filePaths[0];
+      } finally {
+        dialogBusy = false;
+      }
+    }
+    const name = adzan.installCustom(file, adzanDir());
+    adzanVersion = Date.now();
+    settings.set({ adzanCustom: name });
+    return settingsView();
+  });
+  handle('adzan:reset', () => {
+    fs.rmSync(path.join(adzanDir(), adzan.CUSTOM_FILE), { force: true });
+    settings.set({ adzanCustom: null });
     return settingsView();
   });
   handle('location:forget', () => {
@@ -470,7 +537,7 @@ if (app.isPackaged && debugRequested) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    protocol.handle(appProtocol.SCHEME, (request) => appProtocol.serve(request, root));
+    protocol.handle(appProtocol.SCHEME, (request) => appProtocol.serve(request, root, adzanDir()));
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     settings = settingsStore(dataFile('settings.dat'), safeStorage);

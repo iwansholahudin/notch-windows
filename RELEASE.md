@@ -91,6 +91,10 @@ Karena pengaturan dipertahankan, pasang ulang akan **mengaktifkan lagi autostart
 
 Credential Manager: tidak ada entri Notch setelah uninstall.
 
+## Adzan
+
+Berkas `assets/adzan/adzan-makkah.mp3` ikut di installer lokal tetapi tidak di repo (hak cipta, pemakaian pribadi). Suara pilihan pengguna disimpan di `%APPDATA%\NotchWindows\adzan\` dan dipertahankan saat uninstall seperti catatan; hapus manual bila ingin bersih total.
+
 ## Lokasi data dan log
 
 | Lokasi | Isi |

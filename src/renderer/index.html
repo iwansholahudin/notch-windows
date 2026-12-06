@@ -2,13 +2,13 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; media-src app:; frame-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
   <title>Notch Windows</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-mode="hidden">
   <button id="pill" type="button">
-    <span id="pill-text">—</span>
+    <span id="pill-stop" aria-hidden="true">■</span><span id="pill-text">—</span>
   </button>
 
   <main id="panel">
@@ -115,6 +115,27 @@
             <button type="button" id="loc-forget">Hapus lokasi terdeteksi</button>
           </div>
           <div id="settings-status" class="muted" role="status"></div>
+        </fieldset>
+        <fieldset id="adzan-set">
+          <legend>Adzan</legend>
+          <label class="check"><input type="checkbox" id="adzan-enabled"> Putar adzan</label>
+          <div class="row adzan-times">
+            <label class="check"><input type="checkbox" id="adzan-p-fajr"> Subuh</label>
+            <label class="check"><input type="checkbox" id="adzan-p-dhuhr"> Dzuhur</label>
+            <label class="check"><input type="checkbox" id="adzan-p-asr"> Ashar</label>
+            <label class="check"><input type="checkbox" id="adzan-p-maghrib"> Maghrib</label>
+            <label class="check"><input type="checkbox" id="adzan-p-isha"> Isya</label>
+          </div>
+          <label>Volume <output id="adzan-volume-out">80%</output> <input type="range" id="adzan-volume" min="0" max="100" step="5" value="80"></label>
+          <label class="check"><input type="checkbox" id="adzan-quiet"> Diam saat layar penuh</label>
+          <div id="adzan-custom-name" class="muted small"></div>
+          <div class="row">
+            <button type="submit" class="primary">Simpan</button>
+            <button type="button" id="adzan-test">Tes adzan</button>
+            <button type="button" id="adzan-choose">Ganti suara adzan</button>
+            <button type="button" id="adzan-reset" hidden>Suara bawaan</button>
+          </div>
+          <div id="adzan-status" class="muted" role="status"></div>
         </fieldset>
       </form>
       <form id="gmail-form">

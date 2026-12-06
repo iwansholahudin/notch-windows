@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('notch', {
     refresh: call('gmail:refresh'),
     open: call('gmail:open')
   },
+  adzan: { test: call('adzan:test'), choose: call('adzan:choose'), reset: call('adzan:reset') },
+  onAdzan: on('adzan'),
   onWindow: on('window'),
   onPrayer: on('prayer'),
   onMedia: on('media'),

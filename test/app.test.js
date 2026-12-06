@@ -553,3 +553,96 @@ test('app:// hanya melayani folder UI dan aset', () => {
     'bukan url'
   ]) assert.equal(resolveAppPath(url, base), null, url);
 });
+
+const adzanLogic = require('../src/main/adzan');
+const appPath = require('../src/main/appProtocol');
+
+test('adzan: kapan diputar (per waktu, volume, layar penuh, debounce)', () => {
+  const base = { ...settingsStore(path.join(tmp(), 's.dat'), fakeCrypto).get() };
+  const item = (key) => ({ key, name: key, time: 1000 });
+  const run = (key, over = {}, fullscreen = false, played = new Set()) => adzanLogic.plan({ item: item(key), settings: { ...base, ...over }, fullscreen, played });
+  assert.deepEqual(run('isha'), { play: true, volume: 80 });
+  assert.equal(run('sunrise').play, false);
+  assert.equal(run('fajr', { adzanEnabled: false }).play, false);
+  assert.equal(run('asr', { adzanPrayers: { ...base.adzanPrayers, asr: false } }).play, false);
+  assert.equal(run('asr', { adzanPrayers: { ...base.adzanPrayers, asr: false } }).reason, 'waktu ini dimatikan');
+  assert.equal(run('dhuhr', {}, true).play, true, 'layar penuh: tetap putar bila "diam" mati');
+  assert.equal(run('dhuhr', { adzanQuietFullscreen: true }, true).play, false);
+  assert.equal(run('dhuhr', { adzanQuietFullscreen: true }, false).play, true);
+  assert.equal(run('maghrib', { adzanVolume: 35 }).volume, 35);
+  const played = new Set();
+  assert.equal(run('isha', {}, false, played).play, true);
+  assert.equal(run('isha', {}, false, played).play, false, 'tidak dua kali');
+  assert.equal(adzanLogic.plan({ item: { key: 'isha', time: 2000 }, settings: base, fullscreen: false, played }).play, true, 'hari lain boleh');
+  // dimatikan pun dicatat, jadi menyalakan lagi dalam 2 menit tidak memutarnya
+  const off = new Set();
+  run('fajr', { adzanEnabled: false }, false, off);
+  assert.equal(run('fajr', {}, false, off).play, false);
+  // aplikasi baru dinyalakan lewat 2 menit dari waktu salat: tidak "due"
+  const today = prayer.timesFor(new Date(2026, 11, 5, 12), -6.2, 106.82);
+  assert.equal(prayer.due(new Date(today[5].time + 3 * 60000), today, new Set()).length, 0);
+  assert.equal(prayer.due(new Date(today[5].time + 90000), today, new Set()).length, 1);
+});
+
+test('adzan: pengaturan divalidasi', () => {
+  const current = settingsStore(path.join(tmp(), 's.dat'), fakeCrypto).get();
+  assert.equal(adzanLogic.parseSettings({}, current).adzanVolume, 80);
+  assert.equal(adzanLogic.parseSettings({ adzanVolume: 0 }, current).adzanVolume, 0);
+  assert.equal(adzanLogic.parseSettings({ adzanVolume: 100 }, current).adzanVolume, 100);
+  for (const bad of [{ adzanVolume: -1 }, { adzanVolume: 101 }, { adzanVolume: 2.5 }, { adzanVolume: '80' }, { adzanEnabled: 1 }, { adzanQuietFullscreen: 'ya' }, { adzanPrayers: null }, { adzanPrayers: { fajr: true } }, { adzanPrayers: { fajr: 1, dhuhr: true, asr: true, maghrib: true, isha: true } }]) {
+    assert.throws(() => adzanLogic.parseSettings(bad, current), JSON.stringify(bad));
+  }
+  const prayers = adzanLogic.parseSettings({ adzanPrayers: { fajr: false, dhuhr: true, asr: true, maghrib: true, isha: true, sunrise: true } }, current).adzanPrayers;
+  assert.deepEqual(Object.keys(prayers), adzanLogic.PRAYER_KEYS, 'Terbit tidak ikut');
+  assert.equal(current.adzanEnabled, true);
+  assert.equal(current.adzanQuietFullscreen, false);
+});
+
+test('adzan: suara pilihan divalidasi lalu disalin', () => {
+  const dir = tmp();
+  const target = path.join(tmp(), 'adzan');
+  const file = (name, data) => {
+    const f = path.join(dir, name);
+    fs.writeFileSync(f, data);
+    return f;
+  };
+  const frame = Buffer.from([0xff, 0xfb, 0x90, 0x00, 1, 2, 3]);
+  assert.equal(adzanLogic.installCustom(file('a.mp3', frame), target), 'a.mp3');
+  assert.deepEqual(fs.readFileSync(path.join(target, 'adzan-custom.mp3')), frame);
+  assert.equal(adzanLogic.installCustom(file('b.MP3', Buffer.concat([Buffer.from('ID3'), frame])), target), 'b.MP3');
+  assert.throws(() => adzanLogic.installCustom(file('c.wav', frame), target), /\.mp3/);
+  assert.throws(() => adzanLogic.installCustom(file('d.mp3', Buffer.from('bukan audio')), target), /bukan MP3/);
+  assert.throws(() => adzanLogic.installCustom(file('e.mp3', Buffer.alloc(0)), target), /kosong/);
+  const big = Buffer.alloc(adzanLogic.MAX_BYTES + 1);
+  big.write('ID3');
+  assert.throws(() => adzanLogic.installCustom(file('f.mp3', big), target), /20 MB/);
+  assert.throws(() => adzanLogic.installCustom('relatif.mp3', target), /tidak valid/);
+  assert.throws(() => adzanLogic.installCustom(dir, target), /\.mp3|tidak valid/);
+  assert.throws(() => adzanLogic.installCustom(path.join(dir, 'tidak-ada.mp3'), target));
+  assert.equal(fs.readFileSync(path.join(target, 'adzan-custom.mp3')).length, frame.length + 3, 'penolakan tidak menimpa pilihan lama');
+});
+
+test('adzan: app:// melayani audio bawaan dan satu berkas pengguna saja, dengan Range', async () => {
+  const base = path.resolve('C:/aplikasi/resources/app.asar');
+  const user = path.resolve('C:/data/adzan');
+  assert.equal(appPath.resolveAppPath(appPath.DEFAULT_ADZAN, base, user), path.join(base, 'assets', 'adzan', 'adzan-makkah.mp3'));
+  assert.equal(appPath.resolveAppPath('app://notch/user/adzan.mp3?v=3', base, user), path.join(user, 'adzan-custom.mp3'));
+  for (const url of ['app://notch/user/lain.mp3', 'app://notch/user/../adzan.mp3', 'app://notch/user/adzan.mp3/x', 'app://notch/user/%2e%2e/x.mp3']) {
+    assert.equal(appPath.resolveAppPath(url, base, user), null, url);
+  }
+  assert.equal(appPath.resolveAppPath('app://notch/user/adzan.mp3', base, undefined), null);
+  assert.deepEqual(appPath.parseRange('bytes=0-9', 100), { start: 0, end: 9 });
+  assert.deepEqual(appPath.parseRange('bytes=90-', 100), { start: 90, end: 99 });
+  assert.deepEqual(appPath.parseRange('bytes=-10', 100), { start: 90, end: 99 });
+  assert.deepEqual(appPath.parseRange('bytes=5-500', 100), { start: 5, end: 99 });
+  for (const bad of [undefined, 'bytes=200-300', 'bytes=9-2', 'bytes=0-1,5-6', 'items=0-1', 'bytes=-']) assert.equal(appPath.parseRange(bad, 100), null, String(bad));
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'adzan-custom.mp3'), Buffer.from('0123456789'));
+  const partial = await appPath.serve({ method: 'GET', url: 'app://notch/user/adzan.mp3', headers: new Headers({ range: 'bytes=2-4' }) }, base, dir);
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 2-4/10');
+  assert.equal(await partial.text(), '234');
+  const whole = await appPath.serve({ method: 'GET', url: 'app://notch/user/adzan.mp3', headers: new Headers() }, base, dir);
+  assert.equal(whole.headers.get('content-type'), 'audio/mpeg');
+  assert.equal((await appPath.serve({ method: 'GET', url: 'app://notch/user/adzan.mp3', headers: new Headers() }, base, path.join(dir, 'kosong'))).status, 404);
+});

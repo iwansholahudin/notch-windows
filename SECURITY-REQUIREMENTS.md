@@ -78,6 +78,8 @@ Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontr
 
 Catatan implementasi (akses berkas renderer): fuse `grantFileProtocolExtraPrivileges` dimatikan dan CSP memuat `frame-src 'none'; child-src 'none'`; renderer tidak boleh membaca berkas lain. Halaman dimuat lewat `app://notch/` (`src/main/appProtocol.js`) yang hanya melayani `src/renderer` dan `assets`.
 
+Catatan implementasi (adzan): audio hanya dimuat dari `app://notch` (CSP `media-src app:`); `app://notch/user/adzan.mp3` hanya melayani satu berkas `adzan-custom.mp3` di folder data aplikasi. Berkas pilihan pengguna dicek ekstensi `.mp3`, ukuran ≤ 20 MB, dan header MP3, lalu disalin; jalur berkas hanya dari dialog pilih-berkas di proses utama (renderer tidak mengirim path).
+
 Catatan implementasi (seek, bagian dari MEDIA-1):
 - Seek hanya menerima integer dari 0 sampai floor(durasi), dengan durasi dari helper (bukan dari renderer), dan hanya bila sumber mendukung seek (`seekCommand` di `src/main/media.js`).
 - String perintah ke helper dibangun hanya dari integer yang sudah divalidasi: `seek <int>`. Nilai lain ditolak.

@@ -27,7 +27,7 @@ const input = (value) => fs.writeFileSync(path.join(dataDir, 'test-input.json'),
 input({ cursor: { x: -10000, y: -10000 } });
 
 function launch() {
-  const args = [`--remote-debugging-port=${PORT}`, root];
+  const args = [`--remote-debugging-port=${PORT}`, '--mute-audio', root]; // senyap: uji adzan tidak boleh berbunyi
   return spawn(exe, args, { env: { ...process.env, NOTCH_DATA_DIR: dataDir }, stdio: 'ignore' });
 }
 
@@ -160,7 +160,7 @@ const check = (name, ok, detail = '') => {
     let s = await state();
     const pillBox = await page.run('(() => { const r = document.getElementById("pill").getBoundingClientRect(); return { w: innerWidth, h: r.height, top: r.top }; })()');
     check('diam: pill setinggi 30 px, lebar 160, menempel di tepi atas-tengah', s.mode === 'pill' && s.visible && Math.abs(s.bounds.width - 160) <= 1 && pillBox.h === 30 && pillBox.top === 0 && centered(s.bounds), JSON.stringify({ ...s.bounds, pill: pillBox }));
-    const pill = () => page.run('document.getElementById("pill").textContent.trim()');
+    const pill = () => page.run('document.getElementById("pill-text").textContent.trim()');
     const first = await pill();
     await sleep(1100);
     const second = await pill();
@@ -380,8 +380,113 @@ const check = (name, ok, detail = '') => {
     await sleep(500);
     check('tombol tutup: kembali jadi pill', (await state()).mode === 'pill');
 
+    // ---------- Adzan ----------
+    const adzanInfo = () => page.run('({ playing: document.body.dataset.adzan === "playing", paused: audio.paused, src: audio.getAttribute("src") || "", volume: audio.volume, at: audio.currentTime, note: document.getElementById("pill-text").textContent, stop: getComputedStyle(document.getElementById("pill-stop")).display })');
+    const untilPlaying = async (ms = 9000) => {
+      for (let waited = 0; waited < ms; waited += 250) {
+        const info = await adzanInfo();
+        if (info.playing && !info.paused) return info;
+        await sleep(250);
+      }
+      return adzanInfo();
+    };
+    const escape = () => page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    const baseSettings = (s, extra = {}) => JSON.stringify({ locationMode: s.locationMode, manual: s.manual, ihtiyat: s.ihtiyat, notifications: s.notifications, autostart: s.autostart, ...extra });
+    const save = (s, extra) => page.run('window.notch.saveSettings(' + baseSettings(s, extra) + ')');
+    const everyPrayer = { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true };
+    const full0 = await page.run('window.notch.init()');
+    const setup = full0.settings;
+    check('Adzan: bawaan aktif, volume 80, semua waktu aktif, diam saat layar penuh nonaktif', setup.adzan.enabled && setup.adzan.volume === 80 && !setup.adzan.quietFullscreen && Object.values(setup.adzan.prayers).length === 5 && Object.values(setup.adzan.prayers).every(Boolean), JSON.stringify(setup.adzan));
+    const times = Object.fromEntries(full0.prayer.today.map((t) => [t.key, t.time]));
+    const clockAt = (key, plus, extra = {}) => input({ cursor: away, now: times[key] + plus, ...extra });
+
+    clockAt('isha', 3000);
+    const played = await untilPlaying();
+    check('Adzan: diputar saat masuk waktu Isya, bersama pesan "Waktu Isya" dan tombol stop di pill', played.playing && !played.paused && played.src.endsWith('/adzan-makkah.mp3') && played.note === 'Waktu Isya' && played.stop !== 'none', JSON.stringify(played));
+    await sleep(1200);
+    const later = await adzanInfo();
+    check('Adzan: volume 80% dan audio benar-benar berjalan', Math.abs(later.volume - 0.8) < 0.001 && later.at > played.at, 'at ' + played.at + ' -> ' + later.at);
+    const fits = await page.run('(() => { const p = document.getElementById("pill"); const t = document.getElementById("pill-text"); const old = t.textContent; const res = ["Waktu Maghrib", "Maghrib 23:59:59", "Email OTP baru"].map((x) => { t.textContent = x; return p.scrollWidth <= p.clientWidth; }); t.textContent = old; return res; })()');
+    check('Adzan: pill dengan tombol stop tetap muat (teks terpanjang)', fits.every(Boolean), JSON.stringify(fits));
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 80, y: 35 }); // di luar pill dulu, supaya pointerenter benar-benar terjadi
+    await sleep(100);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 80, y: 15 });
+    await sleep(500);
+    const hovered = await adzanInfo();
+    check('Adzan: hover pill menghentikan adzan', !hovered.playing && hovered.paused && hovered.src === '', JSON.stringify(hovered));
+    await sleep(6000);
+    check('Adzan: tidak diputar dua kali untuk waktu yang sama', !(await adzanInfo()).playing);
+    await save(setup);
+    await sleep(6000);
+    check('Adzan: menyimpan pengaturan tidak memutar ulang', !(await adzanInfo()).playing);
+
+    clockAt('dhuhr', 3 * 60 * 1000);
+    await sleep(6000);
+    check('Adzan: waktu sudah lewat lebih dari 2 menit (mis. aplikasi baru dinyalakan): tidak diputar', !(await adzanInfo()).playing);
+
+    const saved = await save(setup, { adzanPrayers: { ...everyPrayer, maghrib: false } });
+    check('Adzan: toggle per waktu salat tersimpan', saved.adzan.prayers.maghrib === false && saved.adzan.prayers.isha === true);
+    clockAt('maghrib', 3000);
+    await sleep(7000);
+    check('Adzan: waktu yang dimatikan tidak diputar', !(await adzanInfo()).playing);
+    check('Adzan: nilai tidak valid ditolak', await page.run('Promise.all([{ adzanVolume: 101 }, { adzanVolume: 1.5 }, { adzanEnabled: "ya" }, { adzanPrayers: { fajr: true } }].map((extra) => window.notch.saveSettings(Object.assign(' + baseSettings(setup) + ', extra)).then(() => false, () => true))).then((r) => r.every(Boolean))'));
+
+    await save(setup, { adzanQuietFullscreen: true });
+    clockAt('asr', 3000, { fullscreen: true });
+    await sleep(7000);
+    check('Adzan: "Diam saat layar penuh" aktif dan layar penuh: tidak diputar', !(await adzanInfo()).playing);
+    await save(setup, { adzanQuietFullscreen: false });
+    clockAt('fajr', 3000, { fullscreen: true });
+    const inFull = await untilPlaying();
+    check('Adzan: layar penuh tanpa "Diam saat layar penuh": tetap diputar (jendela tersembunyi)', inFull.playing && !inFull.paused, JSON.stringify(inFull));
+    await escape();
+    await sleep(400);
+    check('Adzan: Esc menghentikan', !(await adzanInfo()).playing);
+    input({ cursor: away });
+    await sleep(800);
+
+    // Tombol "Tes adzan": 10 detik, lalu berhenti sendiri.
+    await page.run('window.notch.adzan.test(80)');
+    const tested = await untilPlaying(3000);
+    check('Adzan: tombol tes memutar', tested.playing, JSON.stringify(tested));
+    await sleep(10500);
+    check('Adzan: tes berhenti sendiri setelah 10 detik', !(await adzanInfo()).playing);
+
+    // Suara pilihan pengguna disalin; berkas asli boleh dihapus.
+    const mp3 = path.join(dataDir, 'uji.mp3');
+    fs.writeFileSync(mp3, fs.readFileSync(path.join(root, 'assets', 'adzan', 'adzan-makkah.mp3')).subarray(0, 80000));
+    input({ cursor: away, chooseFile: mp3 });
+    const chosen = await page.run('window.notch.adzan.choose()');
+    const copy = path.join(dataDir, 'adzan', 'adzan-custom.mp3');
+    check('Adzan: suara pilihan disalin ke folder data aplikasi', chosen.adzan.custom === 'uji.mp3' && fs.existsSync(copy) && fs.statSync(copy).size === 80000);
+    fs.rmSync(mp3);
+    await page.run('window.notch.adzan.test(80)');
+    const custom = await untilPlaying(3000);
+    check('Adzan: suara pilihan tetap diputar walau berkas aslinya dihapus', custom.playing && custom.src.startsWith('app://notch/user/adzan.mp3'), JSON.stringify(custom));
+    await escape();
+    for (const [label, make] of [
+      ['bukan .mp3', () => { const f = path.join(dataDir, 'uji.txt'); fs.writeFileSync(f, 'ID3xxxxxxxx'); return f; }],
+      ['isi bukan MP3', () => { const f = path.join(dataDir, 'palsu.mp3'); fs.writeFileSync(f, 'ini bukan audio'); return f; }],
+      ['lebih dari 20 MB', () => { const f = path.join(dataDir, 'besar.mp3'); const b = Buffer.alloc(20 * 1024 * 1024 + 1); b.write('ID3'); fs.writeFileSync(f, b); return f; }]
+    ]) {
+      input({ cursor: away, chooseFile: make() });
+      check('Adzan: berkas ' + label + ' ditolak, pilihan lama tetap', await page.run('window.notch.adzan.choose().then(() => false, () => window.notch.init().then((s) => s.settings.adzan.custom === "uji.mp3"))'));
+    }
+    input({ cursor: away });
+    const reset = await page.run('window.notch.adzan.reset()');
+    check('Adzan: kembali ke suara bawaan', reset.adzan.custom === null && !fs.existsSync(copy));
+    check('Adzan: CSP media-src hanya app:', (await page.run('document.querySelector("meta[http-equiv]").content')).includes('media-src app:'));
+    for (const url of ['http://127.0.0.1:9/x.mp3', pathToFileURL(path.join(dataDir, 'notes.dat')).href]) {
+      const violated = await page.run('new Promise((done) => { document.addEventListener("securitypolicyviolation", (e) => done(e.violatedDirective), { once: true }); const a = new Audio(); a.onerror = () => done("ditolak"); a.src = ' + JSON.stringify(url) + '; setTimeout(() => done("tidak ada"), 2000); })');
+      check('Adzan: sumber audio ' + url.split(':')[0] + ' ditolak', url.startsWith('http') ? violated === 'media-src' : violated !== 'tidak ada', violated);
+    }
+    await page.run('window.notch.adzan.test(0)');
+    await escape();
+    input({ cursor: { x: -10000, y: -10000 } });
+    await sleep(600);
+
     // 'frame-ancestors' wajib menurut SECURITY-REQUIREMENTS tetapi diabaikan Chromium pada <meta>.
-    const errors = page.errors.filter((e) => !e.includes("'frame-ancestors' is ignored"));
+    const errors = page.errors.filter((e) => !e.includes("'frame-ancestors' is ignored") && !/Loading media from|Not allowed to load local resource/.test(e));
     await page.run('window.notch.gmail.logout()');
     check('Keluar dari Gmail menghapus gmail.dat', !fs.existsSync(path.join(dataDir, 'gmail.dat')));
     await page.run('window.notch.gmail.setClient("123-contoh.apps.googleusercontent.com","nilai-uji")');

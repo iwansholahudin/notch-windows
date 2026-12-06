@@ -15,7 +15,11 @@ button.primary:hover:not(:disabled) { background: #e6c581; }
 #pill { display: none; width: 100%; height: 30px; border: 1px solid #ffffff1f; border-top: 0; border-radius: 0 0 15px 15px; background: #111318f0;
   align-items: center; justify-content: center; padding: 0 8px; white-space: nowrap; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #pill:hover:not(:disabled) { background: #111318; }
-body[data-mode="pill"] #pill { display: flex; }
+body[data-mode="pill"] #pill { display: flex; gap: 6px; }
+#pill-stop { display: none; color: #d8b36a; font-size: 9px; }
+body[data-adzan="playing"] #pill-stop { display: inline; }
+#adzan-set input[type="range"] { width: 100%; accent-color: #d8b36a; }
+#adzan-set .adzan-times label { flex: 1 1 42%; }
 body:not([data-mode="open"]) #panel { display: none; }
 
 #panel { position: relative; height: 100%; display: flex; flex-direction: column; background: #111318f0; border: 1px solid #ffffff1f; border-top: 0; border-radius: 0 0 14px 14px; overflow: hidden; }

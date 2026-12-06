@@ -99,6 +99,8 @@ const AUDIT = `(() => {
 
     await view('settings');
     await shot('5-pengaturan');
+    await page.run('document.getElementById("adzan-set").scrollIntoView()');
+    await shot('5b-adzan');
     await page.run('document.getElementById("close").click()');
     await sleep(500);
     const res = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 160, height: 30, scale: 1 } });

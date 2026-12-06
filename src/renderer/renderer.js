@@ -483,7 +483,16 @@ $('mail-open').addEventListener('click', () => api.gmail.open());
 
 // ---------- Pengaturan ----------
 
+const ADZAN_KEYS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+
 function fillSettings(s) {
+  $('adzan-enabled').checked = s.adzan.enabled;
+  for (const key of ADZAN_KEYS) $(`adzan-p-${key}`).checked = s.adzan.prayers[key];
+  $('adzan-volume').value = s.adzan.volume;
+  $('adzan-volume-out').textContent = `${s.adzan.volume}%`;
+  $('adzan-quiet').checked = s.adzan.quietFullscreen;
+  $('adzan-custom-name').textContent = s.adzan.custom ? `Suara: ${s.adzan.custom}` : 'Suara: bawaan (Masjidil Haram)';
+  $('adzan-reset').hidden = !s.adzan.custom;
   $('consent').hidden = !s.needsConsent;
   $('loc-mode').value = s.locationMode;
   $('loc-city').value = s.manual.city;
@@ -511,7 +520,11 @@ $('settings-form').addEventListener('submit', async (e) => {
       manual: { city: $('loc-city').value, lat: Number($('loc-lat').value), lon: Number($('loc-lon').value) },
       ihtiyat: $('ihtiyat').checked,
       notifications: $('notifications').checked,
-      autostart: $('autostart').checked
+      autostart: $('autostart').checked,
+      adzanEnabled: $('adzan-enabled').checked,
+      adzanPrayers: Object.fromEntries(ADZAN_KEYS.map((key) => [key, $(`adzan-p-${key}`).checked])),
+      adzanVolume: Number($('adzan-volume').value),
+      adzanQuietFullscreen: $('adzan-quiet').checked
     }));
     $('settings-status').textContent = 'Tersimpan';
   } catch (err) {
@@ -531,6 +544,79 @@ async function answerConsent(allow) {
 $('consent-allow').addEventListener('click', () => answerConsent(true));
 $('consent-manual').addEventListener('click', () => answerConsent(false));
 
+// ---------- Adzan ----------
+
+// Pemutaran di renderer: halaman ini selalu hidup walau jendela tersembunyi. Proses utama hanya
+// memutuskan kapan (jadwal, setelan, debounce) dan mengirim perintah ber-id urut.
+const audio = new Audio();
+let adzanTimer;
+let lastAdzanId = 0;
+
+function stopAdzan() {
+  clearTimeout(adzanTimer);
+  if (!audio.getAttribute('src')) return;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  delete document.body.dataset.adzan;
+  $('pill').removeAttribute('title');
+}
+
+async function playAdzan(cmd) {
+  if (!cmd || cmd.id <= lastAdzanId || !/^app:\/\/notch\//.test(cmd.src)) return;
+  lastAdzanId = cmd.id;
+  stopAdzan();
+  $('adzan-status').textContent = '';
+  audio.src = cmd.src;
+  audio.volume = Math.min(1, Math.max(0, cmd.volume / 100));
+  try {
+    await audio.play();
+    if (lastAdzanId !== cmd.id) return;
+    document.body.dataset.adzan = 'playing';
+    $('pill').title = 'Hentikan adzan';
+    if (cmd.seconds) adzanTimer = setTimeout(stopAdzan, cmd.seconds * 1000);
+  } catch {
+    if (lastAdzanId !== cmd.id) return;
+    stopAdzan();
+    $('adzan-status').textContent = 'Adzan tidak bisa diputar';
+  }
+}
+
+audio.addEventListener('ended', stopAdzan);
+audio.addEventListener('error', () => {
+  if (!audio.getAttribute('src')) return;
+  stopAdzan();
+  $('adzan-status').textContent = 'Berkas adzan tidak bisa dibaca';
+});
+// Hover atau klik pill dan tombol Esc menghentikan adzan.
+$('pill').addEventListener('pointerenter', stopAdzan);
+$('pill').addEventListener('click', stopAdzan);
+document.addEventListener('keydown', (e) => e.key === 'Escape' && stopAdzan());
+
+$('adzan-volume').addEventListener('input', () => ($('adzan-volume-out').textContent = `${$('adzan-volume').value}%`));
+$('adzan-test').addEventListener('click', async () => {
+  try {
+    await api.adzan.test(Number($('adzan-volume').value));
+    $('adzan-status').textContent = 'Memutar 10 detik. Esc menghentikan.';
+  } catch (e) {
+    $('adzan-status').textContent = errorText(e);
+  }
+});
+$('adzan-choose').addEventListener('click', async () => {
+  try {
+    const next = await api.adzan.choose();
+    if (!next) return;
+    fillSettings(next);
+    $('adzan-status').textContent = 'Suara adzan diganti';
+  } catch (e) {
+    $('adzan-status').textContent = errorText(e);
+  }
+});
+$('adzan-reset').addEventListener('click', async () => {
+  fillSettings(await api.adzan.reset());
+  $('adzan-status').textContent = 'Memakai suara bawaan';
+});
+
 // ---------- Mulai ----------
 
 (async () => {
@@ -538,11 +624,13 @@ $('consent-manual').addEventListener('click', () => answerConsent(false));
   api.onPrayer(onPrayer);
   api.onMedia(onMedia);
   api.onGmail(onGmail);
+  api.onAdzan(playAdzan);
   const state = await api.init();
   onWindow(state.window);
   onPrayer(state.prayer);
   onMedia(state.media);
   onGmail(state.gmail);
+  playAdzan(state.adzan);
   fillSettings(state.settings);
   notes = await api.notes.list();
   await openNote(notes[0] ? notes[0].id : null);

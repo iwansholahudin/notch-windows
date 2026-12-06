@@ -44,7 +44,7 @@ const LAYOUT = `(() => {
     let target;
     for (let i = 0; i < 60 && !target; i++) {
       await sleep(500);
-      target = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((list) => list.find((t) => t.type === 'page'), () => null);
+      target = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((list) => list.find((t) => t.type === 'page' && t.url.startsWith('app://')), () => null); // about:blank = belum selesai memuat
     }
     if (!target) throw new Error('paket tidak membuka halaman');
     await sleep(3000);
@@ -67,6 +67,8 @@ const LAYOUT = `(() => {
     check('IPC dari halaman diterima', await run('window.notch.init().then((s) => Boolean(s.prayer.city))'));
     check('latar Kaabah termuat', await run('new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth === 600); i.onerror = () => r(false); i.src = "../../assets/kaaba.webp"; })'));
 
+    const media = await run(`new Promise((done) => { const a = new Audio('app://notch/assets/adzan/adzan-makkah.mp3'); a.muted = true; a.onerror = () => done({ error: 'muat' }); a.onloadedmetadata = async () => { try { await a.play(); } catch { return done({ error: 'putar' }); } setTimeout(() => done({ duration: Math.round(a.duration), at: a.currentTime, seekable: a.seekable.length > 0 }), 1500); }; })`);
+    check('adzan bawaan termuat di paket rilis dan berjalan', !media.error && media.duration >= 195 && media.duration <= 210 && media.at > 0.5 && media.seekable, JSON.stringify(media));
     const layout = async (name) => {
       const l = await run(LAYOUT);
       check(`${name}: tidak ada teks terpotong`, l.overflow <= 0 && !l.outside.length && !l.cut.length, JSON.stringify(l));
@@ -79,6 +81,12 @@ const LAYOUT = `(() => {
       await sleep(300);
       await layout(`panel ${view}`);
     }
+    await run('window.notch.adzan.test(0)'); // volume 0: senyap
+    await sleep(1500);
+    const test = await run('({ playing: document.body.dataset.adzan === "playing", at: audio.currentTime, stop: getComputedStyle(document.getElementById("pill-stop")).display })');
+    check('Tes adzan di paket rilis: diputar lewat aplikasi (volume 0), tombol stop tampil', test.playing && test.at > 0.5 && test.stop !== 'none', JSON.stringify(test));
+    await layout('pill saat adzan');
+    await run('stopAdzan()');
     await run('document.getElementById("close").click()');
     await sleep(800);
     const pill = await run('({ text: document.getElementById("pill-text").textContent, mode: document.body.dataset.mode })');

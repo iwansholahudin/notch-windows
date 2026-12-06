@@ -26,6 +26,17 @@ Uninstall: *Settings → Apps → Installed apps → Notch Windows*.
 - **Catatan:** tersimpan otomatis dan terenkripsi di `%APPDATA%\NotchWindows\notes.dat`. Catatan tetap disimpan saat uninstall.
 - **Gmail:** angka utama = percakapan (thread) belum dibaca di INBOX, seperti di Gmail web; email OTP belum dibaca di Spam ditampilkan terpisah ("66 belum dibaca · +1 OTP dari Spam") dan badge tab menjumlahkan keduanya. Trash tidak dihitung. Badge OTP hanya diberikan bila kode (angka 4–8 digit, `123 456`, `12 34 56`, `G-123456`, atau huruf besar+angka) berada dekat kata kunci (kode, verifikasi, OTP, PIN, passcode, …): sekitar 40 karakter sebelum atau sesudahnya dalam kalimat yang sama, atau sendirian di satu baris dekat kata kunci. Tahun, tanggal, nominal, dan nomor referensi tidak dihitung kecuali tepat setelah kata kunci; kode promo/voucher/diskon bukan OTP. Penyamaran terpisah dari badge dan lebih ketat: email yang memuat kata kunci disamarkan semua angkanya. Penyamaran di subjek dan pengirim: pada email OTP semua deretan 4+ angka dan kode huruf+angka disamarkan; pada email biasa hanya angka 6–8 digit yang berdiri sendiri dan kode bergaya OTP (`G-123456`, `ABC-123`), sehingga tahun, tanggal, nominal, jam, dan angka pendek tetap terbaca. Di email tanpa kata kunci, angka yang langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan juga tetap terbaca. Diperiksa tiap 90 detik.
 
+## Adzan
+
+- Saat masuk Subuh, Dzuhur, Ashar, Maghrib, dan Isya (Terbit tidak), adzan Masjidil Haram diputar otomatis, bersamaan dengan "Waktu …" di pill. Pemutaran berjalan di dalam aplikasi walau panel tertutup atau jendela tersembunyi.
+- Hentikan dengan hover atau klik pill (ikon ■ tampil selama adzan), atau tombol Esc.
+- ⚙ → *Adzan*: toggle "Putar adzan" (bawaan aktif), toggle per waktu, volume (bawaan 80%), "Diam saat layar penuh" (bawaan mati; bila mati, adzan tetap berbunyi saat game atau video layar penuh), **Tes adzan** (10 detik), dan **Ganti suara adzan**.
+- Suara pilihan (.mp3, maks. 20 MB, dicek ekstensi dan isinya) disalin ke `%APPDATA%\NotchWindows\adzan\`, jadi tetap jalan walau berkas aslinya dihapus. **Suara bawaan** mengembalikan adzan Masjidil Haram.
+- Satu kali per waktu salat per hari. Bila aplikasi baru dinyalakan lebih dari 2 menit setelah waktu salat, tidak diputar.
+- Volume Windows atau mode mute tidak diubah aplikasi: bila sistem sedang mute, tidak terdengar.
+
+**Hak cipta:** berkas adzan hanya untuk pemakaian pribadi dan tidak ikut repo (`assets/adzan/*.mp3` ada di `.gitignore`). Saat membangun dari repo, taruh sendiri berkas MP3 di `assets/adzan/adzan-makkah.mp3` sebelum `npm run dist`; installer lokal akan memuatnya. Tanpa berkas itu, adzan bawaan tidak berbunyi (Tes adzan menampilkan pesan) dan `npm run e2e:packaged` serta e2e adzan akan gagal.
+
 ## Setup Gmail (sekali saja, dilakukan pemilik akun)
 
 1. Buka <https://console.cloud.google.com/> dan buat project.

@@ -38,3 +38,6 @@ Thumbs.db
 
 # Audio uji
 *.wav
+
+# Adzan: hak cipta, hanya untuk pemakaian pribadi; tetap ikut di installer lokal, tidak di-push
+assets/adzan/*.mp3

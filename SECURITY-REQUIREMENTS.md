@@ -53,7 +53,7 @@ Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontr
 - **MAIL-4** Gunakan format `format=metadata` atau `format=full` hanya bila perlu. Ambil `snippet`/`payload` seminimal mungkin.
 - **MAIL-5** Filter spam berjalan di main process; jangan kirim daftar email lengkap ke renderer.
 - **OTP-1** Deteksi OTP memakai pola ketat (misalnya 4–8 digit dengan kata kunci "kode", "OTP", "verification code") dan hanya dihitung, bukan disimpan.
-- **OTP-2** **Kode OTP tidak disimpan** di database, file, cache, atau log. Tidak boleh masuk ke riwayat, clipboard otomatis, atau notifikasi yang bertahan.
+- **OTP-2** **Kode OTP tidak disimpan** di database, file, cache, atau log. Tidak boleh masuk ke riwayat, clipboard otomatis, atau notifikasi yang bertahan. Pemberitahuan di notch hanya berisi teks tetap ("OTP baru", "N email baru"); yang dilacak di memori hanya id email, tanpa kode, pengirim, atau subjek. Aplikasi tidak memanggil notifikasi OS (toast) sama sekali; unit test dan e2e:packaged memeriksanya.
 - **OTP-3** Jika kode ditampilkan, tampilkan seminimal mungkin (misalnya hanya jumlah email OTP baru, tanpa nilai kode). Jika perlu menyalin, salin hanya atas aksi pengguna dan hapus clipboard setelah 30 detik.
 - **OTP-4** Hitungan OTP disimpan hanya sebagai angka dan timestamp, tanpa isi dan tanpa pengirim pribadi.
 

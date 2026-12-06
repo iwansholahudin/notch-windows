@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { testEnv } = require('./testenv');
 const root = path.join(__dirname, '..');
 const electron = require(path.join(root, 'node_modules', 'electron'));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'notch-media-'));
@@ -51,7 +52,7 @@ const check = (name, ok, detail = '') => {
   fs.writeFileSync(path.join(dataDir, 'test-input.json'), '{}');
   const player = spawn(electron, [path.join(root, 'test-fixtures', 'player')], { stdio: 'ignore' });
   const app = spawn(electron, [`--remote-debugging-port=${PORT}`, root], {
-    env: { ...process.env, NOTCH_DATA_DIR: dataDir },
+    env: testEnv(dataDir), // folder data sementara, tidak pernah data pengguna
     stdio: 'ignore'
   });
   try {

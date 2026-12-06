@@ -8,7 +8,13 @@
 </head>
 <body data-mode="hidden">
   <button id="pill" type="button">
-    <span id="pill-stop" aria-hidden="true">■</span><span id="pill-text">—</span>
+    <span id="pill-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" data-icon="prayer"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg viewBox="0 0 24 24" data-icon="mail"><path d="M3 5h18v14H3z"/><path d="m3 6 9 7 9-7"/></svg>
+      <svg viewBox="0 0 24 24" data-icon="otp"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M15 12v2"/></svg>
+      <svg viewBox="0 0 24 24" data-icon="warn"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg>
+    </span>
+    <span id="pill-stop" aria-hidden="true">■</span><span id="pill-text">—</span><span id="pill-badge" hidden></span>
   </button>
 
   <main id="panel">
@@ -108,7 +114,7 @@
             <label>Bujur <input id="loc-lon" type="number" step="any" min="-180" max="180" required></label>
           </div>
           <label class="check"><input type="checkbox" id="ihtiyat"> Tambah ihtiyat (pengaman menit)</label>
-          <label class="check"><input type="checkbox" id="notifications"> Notifikasi masuk waktu</label>
+          <label class="check"><input type="checkbox" id="notifications"> Pemberitahuan singkat di notch</label>
           <label class="check"><input type="checkbox" id="autostart"> Jalankan saat Windows menyala</label>
           <div class="row">
             <button type="submit" class="primary">Simpan</button>

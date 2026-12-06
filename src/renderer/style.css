@@ -16,6 +16,17 @@ button.primary:hover:not(:disabled) { background: #e6c581; }
   align-items: center; justify-content: center; padding: 0 8px; white-space: nowrap; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #pill:hover:not(:disabled) { background: #111318; }
 body[data-mode="pill"] #pill { display: flex; gap: 6px; }
+/* Pemberitahuan: pill membesar sebentar dengan ikon dan teks singkat. Tanpa animasi bila diminta (reduced motion). */
+body[data-alert] #pill { height: 40px; border-radius: 0 0 20px 20px; gap: 8px; animation: alert-in 220ms ease-out; }
+@keyframes alert-in { from { transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { #pill { animation: none !important; } }
+#pill-icon { display: none; width: 16px; height: 16px; flex: none; color: #d8b36a; }
+body[data-alert] #pill-icon { display: block; }
+#pill-icon svg { display: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+body[data-alert="prayer"] #pill-icon svg[data-icon="prayer"], body[data-alert="mail"] #pill-icon svg[data-icon="mail"],
+body[data-alert="otp"] #pill-icon svg[data-icon="otp"], body[data-alert="warn"] #pill-icon svg[data-icon="warn"] { display: block; }
+body[data-alert="warn"] #pill-icon { color: #ff8a7a; }
+#pill-badge { flex: none; min-width: 14px; padding: 0 4px; border-radius: 7px; background: #d64545; font-size: 10px; line-height: 14px; text-align: center; }
 #pill-stop { display: none; color: #d8b36a; font-size: 9px; }
 body[data-adzan="playing"] #pill-stop { display: inline; }
 #adzan-set input[type="range"] { width: 100%; accent-color: #d8b36a; }

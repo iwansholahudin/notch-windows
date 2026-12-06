@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { testEnv } = require('./testenv');
 const root = path.join(__dirname, '..');
 const unpacked = path.resolve(process.argv[2] || path.join(root, 'dist', 'win-unpacked'));
 const { getCurrentFuseWire, FuseV1Options } = require(path.join(root, 'node_modules', '@electron', 'fuses'));
@@ -40,7 +41,7 @@ const LAYOUT = `(() => {
     const data = path.join(work, 'data');
     fs.mkdirSync(data);
     fs.writeFileSync(path.join(data, 'test-input.json'), JSON.stringify({ cursor: { x: -10000, y: -10000 } }));
-    app = spawn(path.join(copy, 'electron.exe'), [`--remote-debugging-port=${PORT}`], { env: { ...process.env, NOTCH_DATA_DIR: data }, stdio: 'ignore' });
+    app = spawn(path.join(copy, 'electron.exe'), [`--remote-debugging-port=${PORT}`], { env: testEnv(data), stdio: 'ignore' });
     let target;
     for (let i = 0; i < 60 && !target; i++) {
       await sleep(500);
@@ -81,17 +82,58 @@ const LAYOUT = `(() => {
       await sleep(300);
       await layout(`panel ${view}`);
     }
-    await run('window.notch.adzan.test(0)'); // volume 0: senyap
+    // Lewat tombol Pengaturan, dengan volume 0 (senyap).
+    await run('document.getElementById("adzan-volume").value = 0; document.getElementById("adzan-test").click()');
     await sleep(1500);
-    const test = await run('({ playing: document.body.dataset.adzan === "playing", at: audio.currentTime, stop: getComputedStyle(document.getElementById("pill-stop")).display })');
+    const test = await run('({ playing: document.body.dataset.adzan === "playing", at: audio.currentTime, stop: getComputedStyle(document.getElementById("pill-stop")).display, status: document.getElementById("adzan-status").textContent })');
     check('Tes adzan di paket rilis: diputar lewat aplikasi (volume 0), tombol stop tampil', test.playing && test.at > 0.5 && test.stop !== 'none', JSON.stringify(test));
+    check('Tes adzan: status "Memutar 10 detik" tampil selama adzan berbunyi', /^Memutar 10 detik/.test(test.status), test.status);
     await layout('pill saat adzan');
     await run('stopAdzan()');
+    check('Tes adzan: status "Memutar…" hilang setelah adzan berhenti', (await run('document.getElementById("adzan-status").textContent')) === '');
     await run('document.getElementById("close").click()');
     await sleep(800);
     const pill = await run('({ text: document.getElementById("pill-text").textContent, mode: document.body.dataset.mode })');
     check('pill termuat berisi salat dan hitung mundur', pill.mode === 'pill' && /^(Subuh|Dzuhur|Ashar|Maghrib|Isya) \d\d:\d\d:\d\d$/.test(pill.text), pill.text);
     await layout('pill');
+
+    // ---------- Pemberitahuan di notch (tanpa notifikasi OS) ----------
+    let seq = 0;
+    const inject = (extra) => fs.writeFileSync(path.join(data, 'test-input.json'), JSON.stringify({ cursor: { x: -10000, y: -10000 }, inject: { seq: ++seq, ...extra } }));
+    const alertInfo = () => run(`(() => { const p = document.getElementById('pill'); const b = document.getElementById('pill-badge');
+      const icon = [...document.querySelectorAll('#pill-icon svg')].find((s) => getComputedStyle(s).display !== 'none');
+      return { alert: document.body.dataset.alert || '', text: document.getElementById('pill-text').textContent.trim(), badge: b.hidden ? '' : b.textContent,
+        icon: icon ? icon.dataset.icon : '', h: Math.round(p.getBoundingClientRect().height), w: innerWidth, mode: document.body.dataset.mode }; })()`);
+    inject({ mail: 2 });
+    await sleep(600);
+    let al = await alertInfo();
+    check('Notch di paket rilis: "2 email baru" tampil dengan ikon dan lencana 2', al.alert === 'mail' && al.text === '2 email baru' && al.icon === 'mail' && al.badge === '2' && al.h === 40, JSON.stringify(al));
+    await layout('pill dengan pemberitahuan');
+    inject({ reauth: true });
+    await sleep(5400);
+    al = await alertInfo();
+    check('Notch di paket rilis: pemberitahuan berikutnya antre lalu tampil ("Gmail perlu dihubungkan ulang", lencana !)', al.alert === 'warn' && al.text === 'Gmail perlu dihubungkan ulang' && al.badge === '!', JSON.stringify(al));
+    await layout('pill dengan pemberitahuan sambung-ulang');
+    await run('document.getElementById("pill").click()'); // klik: buka tab terkait (Pengaturan)
+    await sleep(800);
+    check('Notch di paket rilis: klik pemberitahuan membuka tab terkait', await run('document.body.dataset.mode === "open" && document.querySelector(".view.active").id === "view-settings"'));
+    await run('showView("mail")'); // membuka tab Gmail menghapus lencana email
+    await sleep(500);
+    await run('document.getElementById("close").click()');
+    await sleep(1000);
+    al = await alertInfo();
+    check('Notch di paket rilis: setelah tab dibuka, pemberitahuan dan lencana hilang; pill normal', !al.alert && !al.badge && al.mode === 'pill' && al.h === 30, JSON.stringify(al));
+    check('Notification web diblokir (tidak ada toast dari renderer)', await run('Notification.requestPermission().then((p) => p !== "granted")'));
+
+    // Tidak boleh ada kode notifikasi OS (toast) di dalam paket: baca langsung dari app.asar.
+    const asar = require(path.join(root, 'node_modules', '@electron', 'asar'));
+    const archive = path.join(unpacked, 'resources', 'app.asar');
+    const packed = asar.listPackage(archive).map((f) => f.replace(/\\/g, '/').replace(/^\//, '')).filter((f) => /^src\/.*\.(js|html)$/.test(f));
+    const offenders = packed.filter((f) => {
+      const text = asar.extractFile(archive, f.split('/').join(path.sep)).toString('utf8').replace(/\/\/.*$/gm, '');
+      return /\bnew\s+(?:electron\.)?Notification\b|Notification\.isSupported|showNotification|\btoast\b/i.test(text) || (/main\.js$/.test(f) && /require\('electron'\)/.test(text) && /\{[^}]*\bNotification\b[^}]*\}\s*=\s*require\('electron'\)/.test(text));
+    });
+    check('Isi app.asar tidak memanggil Notification OS atau toast', packed.length >= 8 && offenders.length === 0, offenders.join(', ') || `${packed.length} berkas diperiksa`);
     ws.close();
   } catch (e) {
     check('uji paket berjalan', false, e.message);

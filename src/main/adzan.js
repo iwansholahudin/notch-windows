@@ -17,6 +17,13 @@ const DEFAULTS = {
   adzanCustom: null // nama berkas asli yang dipilih pengguna (hanya untuk tampilan)
 };
 
+// Pengaturan yang tersimpan bisa kosong/tidak lengkap (versi lama, berkas rusak): yang belum ada atau bukan
+// true/false dianggap aktif, sedangkan pilihan eksplisit pengguna (termasuk mematikan satu waktu) dihormati.
+function normalizePrayers(saved) {
+  const source = saved && typeof saved === 'object' ? saved : {};
+  return Object.fromEntries(PRAYER_KEYS.map((k) => [k, typeof source[k] === 'boolean' ? source[k] : true]));
+}
+
 // Ambil dan validasi bagian adzan dari input pengaturan; yang tidak diisi memakai nilai saat ini.
 function parseSettings(input, current) {
   const out = {};
@@ -87,4 +94,4 @@ function installCustom(source, dir) {
   return path.basename(source).slice(0, 60);
 }
 
-module.exports = { PRAYER_KEYS, MAX_BYTES, CUSTOM_FILE, TEST_SECONDS, DEFAULTS, parseSettings, plan, installCustom, looksLikeMp3 };
+module.exports = { PRAYER_KEYS, MAX_BYTES, CUSTOM_FILE, TEST_SECONDS, DEFAULTS, normalizePrayers, parseSettings, plan, installCustom, looksLikeMp3 };

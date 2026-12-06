@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('notch', {
   pin: call('window:pin'),
   collapse: call('window:collapse'),
   animated: call('window:animated'),
+  alertOpen: call('alert:open'),
+  alertSeen: call('alert:seen'),
   editing: call('window:editing'),
   notes: { list: call('notes:list'), add: call('notes:add'), update: call('notes:update'), remove: call('notes:remove') },
   saveSettings: call('settings:save'),

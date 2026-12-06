@@ -26,6 +26,17 @@ Uninstall: *Settings → Apps → Installed apps → Notch Windows*.
 - **Catatan:** tersimpan otomatis dan terenkripsi di `%APPDATA%\NotchWindows\notes.dat`. Catatan tetap disimpan saat uninstall.
 - **Gmail:** angka utama = percakapan (thread) belum dibaca di INBOX, seperti di Gmail web; email OTP belum dibaca di Spam ditampilkan terpisah ("66 belum dibaca · +1 OTP dari Spam") dan badge tab menjumlahkan keduanya. Trash tidak dihitung. Badge OTP hanya diberikan bila kode (angka 4–8 digit, `123 456`, `12 34 56`, `G-123456`, atau huruf besar+angka) berada dekat kata kunci (kode, verifikasi, OTP, PIN, passcode, …): sekitar 40 karakter sebelum atau sesudahnya dalam kalimat yang sama, atau sendirian di satu baris dekat kata kunci. Tahun, tanggal, nominal, dan nomor referensi tidak dihitung kecuali tepat setelah kata kunci; kode promo/voucher/diskon bukan OTP. Penyamaran terpisah dari badge dan lebih ketat: email yang memuat kata kunci disamarkan semua angkanya. Penyamaran di subjek dan pengirim: pada email OTP semua deretan 4+ angka dan kode huruf+angka disamarkan; pada email biasa hanya angka 6–8 digit yang berdiri sendiri dan kode bergaya OTP (`G-123456`, `ABC-123`), sehingga tahun, tanggal, nominal, jam, dan angka pendek tetap terbaca. Di email tanpa kata kunci, angka yang langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan juga tetap terbaca. Diperiksa tiap 90 detik.
 
+## Pemberitahuan (hanya di notch)
+
+Aplikasi **tidak memakai notifikasi Windows** (toast di pojok kanan bawah atau Action Center). Semua pemberitahuan tampil di notch:
+
+- Pill membesar sebentar (sekitar 5 detik) dengan ikon dan teks singkat: "Waktu Maghrib", "2 email baru", "OTP baru" (tanpa kode), "Gmail perlu dihubungkan ulang". Beberapa pemberitahuan antre berurutan, tidak saling menimpa.
+- Hover menahannya tetap tampil (panel tidak terbuka selama itu); klik membuka tab terkait (Salat, Gmail, atau Pengaturan).
+- Lencana di pill (angka email baru, titik untuk OTP, atau `!` bila Gmail perlu dihubungkan ulang) bertahan sampai tab terkait dibuka.
+- Saat layar penuh, pemberitahuan disimpan dan tampil setelah keluar dari layar penuh (pemberitahuan salat basi setelah 10 menit, email setelah 30 menit; lencana tetap). Adzan tetap mengikuti "Diam saat layar penuh".
+- Gerak animasi geser mengikuti setelan Windows "Animation effects": bila dimatikan (prefers-reduced-motion), pemberitahuan muncul tanpa animasi.
+- ⚙ → "Pemberitahuan singkat di notch" mematikan pop-up (lencana tetap tampil). Pengaturan lama bernama "Notifikasi masuk waktu" kini berarti ini.
+
 ## Adzan
 
 - Saat masuk Subuh, Dzuhur, Ashar, Maghrib, dan Isya (Terbit tidak), adzan Masjidil Haram diputar otomatis, bersamaan dengan "Waktu …" di pill. Pemutaran berjalan di dalam aplikasi walau panel tertutup atau jendela tersembunyi.
@@ -67,6 +78,7 @@ npm run e2e:media  # uji panel musik dengan pemutar tiruan (jeda musik lain dulu
 npm run dist       # installer di dist\
 npm run e2e:packaged # WAJIB setelah dist: menjalankan paket rilis (halaman termuat, teks tidak terpotong)
 npm run assets     # buat ulang ikon
+# Semua skrip uji memakai folder data sementara lewat scripts/testenv.js (menolak %APPDATA%\NotchWindows).
 npx electron scripts/make-background.js   # latar salat (WebP 600x450) dari design\kaaba-3d-bg.png
 ```
 

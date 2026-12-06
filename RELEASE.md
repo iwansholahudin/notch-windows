@@ -139,7 +139,7 @@ Jangan kirim Client Secret lewat chat atau file teks.
 - Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
 - Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
 - Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.
-- Deteksi layar penuh dengan game/video sungguhan dan toast waktu salat asli belum diuji.
+- Deteksi layar penuh dengan game/video sungguhan belum diuji. Toast Windows sudah dihapus; semua pemberitahuan kini tampil di notch (lihat README).
 - Deteksi OTP memakai pola: format yang tidak lazim bisa terlewat, atau angka lain dalam email verifikasi bisa terhitung sebagai kode. Pencarian isi email dibatasi 30 kandidat INBOX dan 300 Spam.
 - Posisi lagu bisa diklik atau diseret hanya bila sumber media mendukungnya; selain itu bar hanya indikator.
 - Pengguna Windows yang sama dapat mengubah `MediaHelper.ps1` di folder aplikasi.

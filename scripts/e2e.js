@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { testEnv } = require('./testenv');
 const root = path.join(__dirname, '..');
 const release = process.argv[2];
 const { flipFuses, FuseVersion, FuseV1Options } = require(path.join(root, 'node_modules', '@electron', 'fuses'));
@@ -26,9 +27,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const input = (value) => fs.writeFileSync(path.join(dataDir, 'test-input.json'), JSON.stringify(value));
 input({ cursor: { x: -10000, y: -10000 } });
 
+// Pencatat Notification OS: aplikasi dijalankan lewat scripts/spy-entry.js (aplikasi yang sama, ditambah pencatat).
+const notifyLog = path.join(os.tmpdir(), `notch-notify-${process.pid}.log`);
+fs.rmSync(notifyLog, { force: true });
 function launch() {
-  const args = [`--remote-debugging-port=${PORT}`, '--mute-audio', root]; // senyap: uji adzan tidak boleh berbunyi
-  return spawn(exe, args, { env: { ...process.env, NOTCH_DATA_DIR: dataDir }, stdio: 'ignore' });
+  const args = [`--remote-debugging-port=${PORT}`, '--mute-audio', path.join(root, 'scripts', 'spy-entry.js')]; // senyap: uji adzan tidak boleh berbunyi
+  return spawn(exe, args, { env: testEnv(dataDir, { NOTCH_NOTIFY_LOG: notifyLog }), stdio: 'ignore' });
 }
 
 async function connect() {
@@ -166,10 +170,112 @@ const check = (name, ok, detail = '') => {
     const second = await pill();
     check('pill hanya nama salat lengkap + hitung mundur, diperbarui tiap detik', [first, second].every((t) => /^(Subuh|Dzuhur|Ashar|Maghrib|Isya) \d\d:\d\d:\d\d$/.test(t)) && first !== second, `${first} -> ${second}`);
     await page.shot('1-pill');
-    await page.run('onWindow({ mode: "pill", pinned: false, note: "Waktu Isya" })');
-    const noted = await pill();
-    await sleep(5600);
-    check('pemberitahuan tampil sebentar di pill lalu kembali ke hitung mundur', noted === 'Waktu Isya' && /\d\d:\d\d:\d\d$/.test(await pill()), noted);
+
+    // ---------- Pemberitahuan di notch (pengganti toast Windows) ----------
+    let seq = 0;
+    const inject = (extra, cursor = away) => input({ cursor, inject: { seq: ++seq, ...extra } });
+    const alertInfo = () => page.run(`(() => { const p = document.getElementById('pill'); const t = document.getElementById('pill-text'); const b = document.getElementById('pill-badge');
+      const icon = [...document.querySelectorAll('#pill-icon svg')].find((s) => getComputedStyle(s).display !== 'none');
+      return { alert: document.body.dataset.alert || '', text: t.textContent.trim(), badge: b.hidden ? '' : b.textContent, icon: icon ? icon.dataset.icon : '', h: p.getBoundingClientRect().height,
+        fits: p.scrollWidth <= p.clientWidth, anim: getComputedStyle(p).animationName, mode: document.body.dataset.mode }; })()`);
+    const notchBox = async () => (await state()).bounds;
+    const openTab = async (view) => { await page.run('document.getElementById("pill").click()'); await sleep(600); await page.run(`showView("${view}")`); await sleep(300); await page.run('document.getElementById("close").click()'); await sleep(600); };
+
+    inject({ mail: 2 });
+    await sleep(500);
+    let a = await alertInfo();
+    let box = await notchBox();
+    check('Notch: "2 email baru" tampil di pill yang membesar, dengan ikon email', a.alert === 'mail' && a.text === '2 email baru' && a.icon === 'mail' && a.h === 40 && a.fits && Math.abs(box.width - 270) <= 3 && Math.abs(box.height - 40) <= 3 && centered(box), JSON.stringify({ ...a, box }));
+    check('Notch: lencana persisten menampilkan jumlah email baru', a.badge === '2', a.badge);
+    check('Notch: pill yang membesar punya animasi geser (gerak normal)', a.anim === 'alert-in', a.anim);
+    await page.shot('1b-notifikasi');
+    inject({ otp: true });
+    await sleep(600);
+    a = await alertInfo();
+    check('Notch: pemberitahuan kedua antre, tidak menimpa yang sedang tampil', a.text === '2 email baru', a.text);
+    await sleep(5000);
+    a = await alertInfo();
+    check('Notch: setelah 5 detik berganti ke "OTP baru" (tanpa kode), ikon kunci', a.alert === 'otp' && a.text === 'OTP baru' && a.icon === 'otp' && !/\d{4,}/.test(a.text), JSON.stringify(a));
+    await sleep(5400);
+    a = await alertInfo();
+    box = await notchBox();
+    check('Notch: antrean habis: pill kembali normal (160x30), hitung mundur kembali', !a.alert && /\d\d:\d\d:\d\d$/.test(a.text) && a.h === 30 && box.width === 160 && box.height <= 40 && a.fits, JSON.stringify({ ...a, box }));
+    check('Notch: lencana tetap ada sampai tabnya dibuka', a.badge === '2', a.badge);
+
+    inject({ mail: 1 });
+    await sleep(500);
+    check('Notch: email baru berikutnya menambah jumlah ("3 email baru")', (await alertInfo()).text === '3 email baru');
+    input({ cursor: { x: zone.x - 40, y: area.y + 20 }, inject: { seq } });
+    await sleep(6500);
+    a = await alertInfo();
+    check('Notch: hover menahan pemberitahuan tetap tampil dan tidak membuka panel (lebih dari 6 detik)', a.alert === 'mail' && a.mode === 'pill', JSON.stringify(a));
+    input({ cursor: away, inject: { seq } });
+    await sleep(3200);
+    a = await alertInfo();
+    check('Notch: setelah hover selesai, pemberitahuan hilang sendiri', !a.alert && a.mode === 'pill', JSON.stringify(a));
+
+    inject({ otp: true });
+    await sleep(500);
+    await page.run('document.getElementById("pill").click()');
+    await sleep(700);
+    const clicked = await page.run('({ mode: document.body.dataset.mode, view: document.querySelector(".view.active").id, badge: document.getElementById("pill-badge").hidden })');
+    check('Notch: klik pemberitahuan membuka tab Gmail; lencana hilang', clicked.mode === 'open' && clicked.view === 'view-mail' && clicked.badge, JSON.stringify(clicked));
+    await page.run('document.getElementById("close").click()');
+    await sleep(800);
+    a = await alertInfo();
+    check('Notch: setelah ditutup tidak ada pemberitahuan atau lencana tersisa', !a.alert && !a.badge && a.mode === 'pill', JSON.stringify(a));
+
+    inject({ reauth: true });
+    await sleep(500);
+    a = await alertInfo();
+    check('Notch: "Gmail perlu dihubungkan ulang" tampil muat dengan ikon peringatan dan lencana !', a.text === 'Gmail perlu dihubungkan ulang' && a.icon === 'warn' && a.fits && a.badge === '!', JSON.stringify(a));
+    await page.run('document.getElementById("pill").click()');
+    await sleep(700);
+    check('Notch: klik pemberitahuan sambung-ulang membuka Pengaturan', await page.run('document.querySelector(".view.active").id === "view-settings"'));
+    await page.run('document.getElementById("close").click()');
+    await sleep(800);
+    check('Notch: lencana "!" hilang setelah Pengaturan dibuka', !(await alertInfo()).badge);
+
+    // Layar penuh: disimpan, tampil setelah keluar.
+    input({ cursor: away, fullscreen: true, inject: { seq: ++seq, mail: 1 } });
+    await sleep(1500);
+    a = await alertInfo();
+    check('Notch: layar penuh: pemberitahuan tidak tampil (jendela tersembunyi)', !a.alert && (await state()).mode === 'hidden', JSON.stringify(a));
+    await sleep(6000);
+    input({ cursor: away, fullscreen: false });
+    await sleep(900);
+    a = await alertInfo();
+    check('Notch: keluar layar penuh: pemberitahuan tertahan tampil, lencana ada', a.alert === 'mail' && a.text === '1 email baru' && a.badge === '1', JSON.stringify(a));
+    await page.run('document.getElementById("pill").click()'); // buka tab Gmail: lencana dan pemberitahuan dibersihkan
+    await sleep(700);
+    await page.run('document.getElementById("close").click()');
+    await sleep(800);
+    check('Notch: setelah Gmail dibuka, bersih', !(await alertInfo()).badge);
+
+    // Reduced motion: tanpa animasi geser.
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    inject({ mail: 1 });
+    await sleep(500);
+    a = await alertInfo();
+    check('Notch: prefers-reduced-motion: pemberitahuan tampil tanpa animasi geser', a.alert === 'mail' && a.anim === 'none' && a.h === 40, JSON.stringify(a));
+    await page.send('Emulation.setEmulatedMedia', { features: [] });
+    await page.run('document.getElementById("pill").click()');
+    await sleep(700);
+    await page.run('document.getElementById("close").click()');
+    await sleep(800);
+
+    // Pemberitahuan dimatikan: tanpa pop-up, lencana tetap.
+    const full1 = await page.run('window.notch.init()');
+    const saveNotify = (value) => page.run('window.notch.saveSettings(' + JSON.stringify({ locationMode: full1.settings.locationMode, manual: full1.settings.manual, ihtiyat: full1.settings.ihtiyat, notifications: value, autostart: full1.settings.autostart }) + ')');
+    await saveNotify(false);
+    inject({ mail: 1 });
+    await sleep(800);
+    a = await alertInfo();
+    check('Notch: pemberitahuan singkat dimatikan di Pengaturan: tanpa pop-up, lencana tetap', !a.alert && a.badge === '1' && a.h === 30, JSON.stringify(a));
+    await saveNotify(true);
+    await openTab('mail');
+    check('Notch: tidak ada toast/Notification OS di renderer (izin ditolak)', await page.run('Notification.requestPermission().then((p) => p !== "granted" && Notification.permission !== "granted")'));
+    check('Notch: pill kembali normal setelah semua uji', (await alertInfo()).h === 30 && !(await alertInfo()).badge);
 
     move(zone);
     await sleep(60);
@@ -408,7 +514,7 @@ const check = (name, ok, detail = '') => {
     check('Adzan: volume 80% dan audio benar-benar berjalan', Math.abs(later.volume - 0.8) < 0.001 && later.at > played.at, 'at ' + played.at + ' -> ' + later.at);
     const fits = await page.run('(() => { const p = document.getElementById("pill"); const t = document.getElementById("pill-text"); const old = t.textContent; const res = ["Waktu Maghrib", "Maghrib 23:59:59", "Email OTP baru"].map((x) => { t.textContent = x; return p.scrollWidth <= p.clientWidth; }); t.textContent = old; return res; })()');
     check('Adzan: pill dengan tombol stop tetap muat (teks terpanjang)', fits.every(Boolean), JSON.stringify(fits));
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 80, y: 35 }); // di luar pill dulu, supaya pointerenter benar-benar terjadi
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 120 }); // di luar pill (juga saat membesar jadi 270x40) dulu, supaya pointerenter benar-benar terjadi
     await sleep(100);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 80, y: 15 });
     await sleep(500);
@@ -451,6 +557,18 @@ const check = (name, ok, detail = '') => {
     check('Adzan: tombol tes memutar', tested.playing, JSON.stringify(tested));
     await sleep(10500);
     check('Adzan: tes berhenti sendiri setelah 10 detik', !(await adzanInfo()).playing);
+    // Teks status "Memutar 10 detik" harus hilang setelah adzan berhenti (Esc, selesai sendiri).
+    const statusText = () => page.run('document.getElementById("adzan-status").textContent');
+    await page.run('document.getElementById("adzan-test").click()');
+    await untilPlaying(3000);
+    await sleep(300);
+    const whilePlaying = await statusText();
+    await escape();
+    await sleep(400);
+    check('Adzan: status "Memutar 10 detik" tampil saat berbunyi dan hilang setelah Esc', /^Memutar 10 detik/.test(whilePlaying) && (await statusText()) === '', whilePlaying);
+    await page.run('document.getElementById("adzan-test").click()');
+    await sleep(11500);
+    check('Adzan: status "Memutar 10 detik" hilang setelah adzan selesai sendiri', !(await adzanInfo()).playing && (await statusText()) === '', await statusText());
 
     // Suara pilihan pengguna disalin; berkas asli boleh dihapus.
     const mp3 = path.join(dataDir, 'uji.mp3');
@@ -559,11 +677,13 @@ const check = (name, ok, detail = '') => {
     await page.run('document.getElementById("close").click()');
     await sleep(500);
     check('panel menciut kembali', await page.run('document.body.dataset.mode === "pill"'));
+    const spyLines = fs.existsSync(notifyLog) ? fs.readFileSync(notifyLog, 'utf8').trim().split(/\r?\n/) : [];
+    check('Tidak ada Notification OS (toast) yang dipanggil proses utama selama seluruh uji (pencatat aktif, 0 panggilan)', spyLines.length >= 1 && spyLines.every((l) => l === 'SPY-AKTIF'), spyLines.join(' | '));
     page.close();
     child.kill();
     await sleep(2000);
     const had = fs.existsSync(path.join(dataDir, 'gmail.dat'));
-    const cleanup = spawn(exe, [root, '--uninstall-cleanup'], { env: { ...process.env, NOTCH_DATA_DIR: dataDir }, stdio: 'ignore' });
+    const cleanup = spawn(exe, [root, '--uninstall-cleanup'], { env: testEnv(dataDir), stdio: 'ignore' });
     const code = await Promise.race([new Promise((r) => cleanup.on('exit', r)), sleep(20000).then(() => 'timeout')]);
     check('pembersihan uninstall menghapus gmail.dat, catatan tetap', had && code === 0 && !fs.existsSync(path.join(dataDir, 'gmail.dat')) && fs.existsSync(path.join(dataDir, 'notes.dat')), `exit ${code}`);
   } catch (e) {
@@ -576,7 +696,7 @@ const check = (name, ok, detail = '') => {
   for (const scale of [1, 1.25, 1.5]) {
     const label = `skala ${scale * 100}%`;
     input({ cursor: { x: -10000, y: -10000 } });
-    const app = spawn(exe, [`--remote-debugging-port=${PORT}`, `--force-device-scale-factor=${scale}`, root], { env: { ...process.env, NOTCH_DATA_DIR: dataDir }, stdio: 'ignore' });
+    const app = spawn(exe, [`--remote-debugging-port=${PORT}`, `--force-device-scale-factor=${scale}`, root], { env: testEnv(dataDir), stdio: 'ignore' });
     try {
       const page = await connect();
       await sleep(3000);

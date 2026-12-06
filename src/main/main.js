@@ -1,9 +1,11 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Notification, Tray, Menu, nativeImage, session, protocol, dialog } = require('electron');
+// Tidak ada notifikasi OS (toast/Action Center): semua pemberitahuan tampil di notch (alerts.js).
+const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Tray, Menu, nativeImage, session, protocol, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const appProtocol = require('./appProtocol');
 const adzan = require('./adzan');
+const alerts = require('./alerts');
 const prayer = require('./prayer');
 const location = require('./location');
 const { settingsStore, migrateSettings, notesStore, encryptedFile } = require('./store');
@@ -12,7 +14,10 @@ const { createMedia } = require('./media');
 const { createAutohide, triggerZone, inside } = require('./autohide');
 
 const APP_ID = 'id.notchwindows.app';
-const SIZE = { pill: { width: 160, height: 30 }, open: { width: 300, height: 225 } };
+// alert = pill yang membesar sebentar untuk pemberitahuan.
+const SIZE = { pill: { width: 160, height: 30 }, alert: { width: 270, height: 40 }, open: { width: 300, height: 225 } };
+const PRAYER_ALERT_TTL = 10 * 60 * 1000; // pemberitahuan salat yang tertahan (layar penuh) basi setelah ini
+const MAIL_ALERT_TTL = 30 * 60 * 1000;
 const CURSOR_POLL_MS = 60;
 const HOVER_UNLOCK_PX = 4;
 const GMAIL_INTERVAL = 90 * 1000;
@@ -20,6 +25,8 @@ const root = path.join(__dirname, '..', '..');
 
 // NOTCH_DATA_DIR hanya untuk pengujian mode dev; build rilis mengabaikannya.
 const testDataDir = app.isPackaged ? null : process.env.NOTCH_DATA_DIR;
+// Skrip uji menandai dirinya (NOTCH_E2E): tanpa folder data uji, berhenti sebelum menyentuh data pengguna.
+if (!app.isPackaged && process.env.NOTCH_E2E && !testDataDir) app.exit(3);
 app.setPath('userData', testDataDir || path.join(app.getPath('appData'), 'NotchWindows'));
 app.setAppUserModelId(APP_ID);
 
@@ -39,7 +46,6 @@ let adzanId = 0;
 let adzanCmd = null; // perintah putar terakhir; dikirim lagi lewat init bila renderer belum siap
 let adzanVersion = Date.now();
 const adzanPlayed = new Set(); // per waktu salat per hari; tidak pernah dikosongkan
-let seenOtp = null; // id email OTP yang sudah diketahui (hanya di memori)
 const autohide = createAutohide();
 // Hover tab terkunci sejak panel muncul sampai kursor ASLI bergerak setelah animasi buka selesai.
 // Diputuskan di sini, bukan dari event renderer: saat ukuran jendela berubah, Chromium bisa
@@ -52,6 +58,12 @@ let gmailState = { summary: null, error: null, busy: false };
 let gmailTimer;
 let gmailGeneration = 0;
 const notified = new Set();
+const alertQueue = alerts.createAlerts();
+const badge = alerts.createBadge();
+let alertShown = null; // pemberitahuan yang sedang tampil di pill
+let mailBaseline = null; // id email (INBOX dan OTP) pada pemeriksaan terakhir; hanya di memori
+let reauthNotified = false;
+let lastInject = 0;
 
 const adzanDir = () => path.join(app.getPath('userData'), 'adzan');
 const dataFile = (name) => path.join(app.getPath('userData'), name);
@@ -67,18 +79,72 @@ function send(channel, value) {
 // Menempel di tepi atas area kerja monitor utama, di tengah.
 function bounds(forMode) {
   const area = screen.getPrimaryDisplay().workArea;
-  const size = forMode === 'open' ? SIZE.open : SIZE.pill;
+  const size = forMode === 'open' ? SIZE.open : alertShown ? SIZE.alert : SIZE.pill;
   return { x: Math.round(area.x + (area.width - size.width) / 2), y: area.y, ...size };
 }
 
 function windowState(extra) {
-  return { mode, pinned, openId, ...extra };
+  const a = alertShown;
+  return { mode, pinned, openId, alert: a ? { id: a.id, kind: a.kind, text: a.text, tab: a.tab } : null, badge: badge.text, ...extra };
 }
 
 // Windows tidak mengizinkan jendela setinggi 30 px (minimum sekitar 38 px), jadi saat pill
 // bentuk jendela dipotong: di luar 160x30 tidak digambar dan klik tembus ke aplikasi di bawahnya.
 function shapeWindow() {
-  win.setShape(mode === 'open' ? [] : [{ x: 0, y: 0, ...SIZE.pill }]);
+  win.setShape(mode === 'open' ? [] : [{ x: 0, y: 0, ...(alertShown ? SIZE.alert : SIZE.pill) }]);
+}
+
+// ---------- Pemberitahuan di notch ----------
+
+function publishAlert() {
+  if (!win || win.isDestroyed()) return;
+  if (mode === 'pill') {
+    win.setBounds(bounds('pill'));
+    shapeWindow();
+  }
+  send('window', windowState());
+}
+
+// Pill tidak terlihat (panel terbuka, layar penuh): yang sedang tampil kembali ke antrean.
+function releaseAlert() {
+  alertQueue.step({ now: Date.now(), blocked: true });
+  alertShown = null;
+}
+
+function pushAlert(item) {
+  alertQueue.push(item, Date.now());
+}
+
+// Dipanggil tiap polling kursor. Hover menahan pemberitahuan tetap tampil; saat selesai dan kursor masih
+// di atas notch, panel tidak langsung terbuka (kursor harus keluar dulu).
+function alertTick(cursor) {
+  const hover = mode === 'pill' && alertShown !== null && inside(cursor, bounds('pill'));
+  const result = alertQueue.step({ now: Date.now(), hover, blocked: mode !== 'pill' });
+  if (!result.changed) return;
+  const ended = alertShown !== null && result.current === null;
+  alertShown = result.current;
+  if (ended && mode === 'pill' && overNotch(cursor)) autohide.disarm();
+  publishAlert();
+}
+
+// Email baru, OTP baru, atau sesi Gmail berakhir. Lencana selalu bertambah; pop-up hanya bila diizinkan.
+function ingestMail({ newMail = 0, newOtp = false, reauth = false }) {
+  badge.add({ newMail, newOtp, reauth });
+  if (settings.get().notifications) {
+    const ttl = MAIL_ALERT_TTL;
+    if (reauth) pushAlert({ key: 'reauth', kind: 'warn', text: 'Gmail perlu dihubungkan ulang', tab: 'settings', ttl });
+    if (newOtp) pushAlert({ key: 'otp', kind: 'otp', text: 'OTP baru', tab: 'mail', ttl });
+    if (newMail > 0) pushAlert({ key: 'mail', kind: 'mail', text: alerts.mailText(badge.mail), tab: 'mail', ttl });
+  }
+  publishAlert();
+}
+
+// Tab dibuka (lewat klik pemberitahuan atau pengguna sendiri): lencana dan antreannya dibuang.
+function markSeen(tab) {
+  badge.seen(tab);
+  const hadShown = alertQueue.seen(tab);
+  if (hadShown) alertShown = null;
+  publishAlert();
 }
 
 // Jendela selalu seukuran isinya, jadi klik di luar pill/panel tetap sampai ke aplikasi di bawahnya.
@@ -91,6 +157,7 @@ function setMode(value, extra) {
     hoverLock = value === 'open' ? { id: ++openId, anchor: null } : null;
   }
   mode = value;
+  if (mode !== 'pill') releaseAlert();
   if (mode !== 'open') editing = false;
   if (mode === 'hidden') {
     send('window', windowState(extra));
@@ -108,11 +175,6 @@ function openPinned(view) {
   userHidden = false;
   pinned = true;
   setMode('open', view ? { view } : {});
-}
-
-// Teks singkat di pill (renderer mengembalikannya ke hitung mundur sendiri).
-function flash(note) {
-  send('window', windowState({ note }));
 }
 
 // Hanya untuk e2e mode dev: posisi kursor dan status layar penuh dari file di folder data uji.
@@ -152,17 +214,25 @@ function watchCursor() {
       send('window', windowState({ hoverReady: id, point: { x: cursor.x - box.x, y: cursor.y - box.y } }));
     }
     const full = test && typeof test.fullscreen === 'boolean' ? test.fullscreen : fullscreen;
+    // Selagi pemberitahuan tampil, kursor di atasnya menahannya (tidak membuka panel); kliklah untuk membuka tab.
+    const calm = mode === 'pill' && alertShown !== null;
+    // Hanya mode dev: peristiwa Gmail tiruan dari file uji (build rilis tidak pernah membacanya).
+    if (test && test.inject && test.inject.seq > lastInject) {
+      lastInject = test.inject.seq;
+      ingestMail({ newMail: Number(test.inject.mail) || 0, newOtp: test.inject.otp === true, reauth: test.inject.reauth === true });
+    }
     const next = autohide.step({
       now: Date.now(),
       mode,
-      inZone: inside(cursor, triggerZone(area)),
-      inWindow: mode !== 'hidden' && inside(cursor, bounds(mode)),
+      inZone: !calm && inside(cursor, triggerZone(area)),
+      inWindow: !calm && mode !== 'hidden' && inside(cursor, bounds(mode)),
       // Pengecualian: disematkan, sedang mengetik, atau ada dialog.
       hold: pinned || editing || loginBusy || dialogBusy || location.needsConsent(settings.get()),
       pinned,
       hidden: userHidden || full
     });
     if (next) setMode(next);
+    alertTick(cursor);
   }, CURSOR_POLL_MS);
 }
 
@@ -252,10 +322,6 @@ function prayerState() {
   return { today, next, city: loc.city, source: loc.source };
 }
 
-function notify(title, body) {
-  if (Notification.isSupported()) new Notification({ title, body, icon: path.join(root, 'assets', 'icon.png') }).show();
-}
-
 // Waktu sekarang; mode dev boleh menggantinya lewat file uji (rilis mengabaikannya).
 function clock() {
   const test = testInput();
@@ -287,9 +353,11 @@ function prayerTick() {
   const state = prayerState();
   for (const item of prayer.due(now, state.today, notified)) {
     notified.add(`${item.key}:${item.time}`);
-    if (settings.get().notifications) notify(`Waktu ${item.name}`, `Sudah masuk waktu ${item.name} untuk ${state.city}.`);
-    flash(`Waktu ${item.name}`);
     const decision = adzan.plan({ item, settings: settings.get(), fullscreen: isFullscreen(), played: adzanPlayed });
+    // Pesan "Waktu X" di notch: bila pemberitahuan aktif, atau bila adzan ikut diputar.
+    if (settings.get().notifications || decision.play) {
+      pushAlert({ key: `prayer:${item.key}:${item.time}`, kind: 'prayer', text: `Waktu ${item.name}`, tab: 'prayer', ttl: PRAYER_ALERT_TTL });
+    }
     if (decision.play) playAdzan(decision.volume);
   }
   send('prayer', state);
@@ -325,23 +393,40 @@ async function pollGmail() {
   gmailState = { ...gmailState, busy: true };
   publishGmail();
   try {
-    const { otpIds, ...summary } = await gmail.summary();
+    const { otpIds, inboxIds, ...summary } = await gmail.summary();
     if (generation === gmailGeneration) {
       gmailState = { summary, error: null, busy: false };
-      // Pemeriksaan pertama hanya jadi patokan. Pil tidak memuat kode, pengirim, atau subjek.
-      if (seenOtp && otpIds.some((id) => !seenOtp.has(id))) flash('Email OTP baru');
-      seenOtp = new Set(otpIds);
+      // Pemeriksaan pertama hanya jadi patokan. Pemberitahuan tidak memuat kode, pengirim, atau subjek.
+      const events = alerts.mailEvents(mailBaseline, { inboxIds, otpIds });
+      mailBaseline = events.baseline;
+      if (reauthNotified) {
+        badge.clearReauth();
+        publishAlert();
+      }
+      reauthNotified = false;
+      if (events.newMail || events.newOtp) ingestMail(events);
     }
   } catch (e) {
     const error = e instanceof GmailError ? e.message : 'Tidak bisa menghubungi Gmail';
-    if (generation === gmailGeneration) gmailState = { ...gmailState, error, busy: false };
+    if (generation === gmailGeneration) {
+      gmailState = { ...gmailState, error, busy: false };
+      // Sesi berakhir: beri tahu sekali di notch sampai berhasil terhubung lagi.
+      if (e instanceof GmailError && e.code === 'reauth' && !reauthNotified) {
+        reauthNotified = true;
+        ingestMail({ reauth: true });
+      }
+    }
   }
   publishGmail();
 }
 
 function resetGmail() {
   gmailGeneration++;
-  seenOtp = null;
+  mailBaseline = null;
+  reauthNotified = false;
+  badge.clear();
+  for (const tab of ['mail', 'settings']) if (alertQueue.seen(tab)) alertShown = null;
+  publishAlert();
   gmailState = { summary: null, error: null, busy: false };
 }
 
@@ -393,6 +478,19 @@ function registerIpc() {
     else send('window', windowState());
   });
   handle('window:collapse', () => closeWindow());
+  // Klik pemberitahuan: buka tab terkait. Tab yang dibuka pengguna sendiri melapor lewat alert:seen.
+  handle('alert:open', () => {
+    const shown = alertShown;
+    if (!shown) return openPinned();
+    alertQueue.dismiss();
+    alertShown = null;
+    markSeen(shown.tab);
+    openPinned(shown.tab);
+  });
+  handle('alert:seen', (tab) => {
+    if (!alerts.TABS.includes(tab)) throw new Error('Argumen tidak valid');
+    markSeen(tab);
+  });
   handle('window:animated', (id) => {
     if (hoverLock && hoverLock.id === id) hoverLock.anchor = cursorPoint();
   });

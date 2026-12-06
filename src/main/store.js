@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { DEFAULTS: ADZAN_DEFAULTS } = require('./adzan');
+const { DEFAULTS: ADZAN_DEFAULTS, normalizePrayers } = require('./adzan');
 
 function writeAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -50,7 +50,13 @@ const DEFAULT_SETTINGS = {
 // Pengaturan memuat lokasi, jadi ikut dienkripsi.
 function settingsStore(file, crypto) {
   const store = encryptedFile(file, crypto);
-  let data = { ...DEFAULT_SETTINGS, ...store.read({}) };
+  const load = () => {
+    const merged = { ...DEFAULT_SETTINGS, ...store.read({}) };
+    if (typeof merged.adzanEnabled !== 'boolean') merged.adzanEnabled = true;
+    merged.adzanPrayers = normalizePrayers(merged.adzanPrayers); // salinan baru: bawaan tidak ikut berubah
+    return merged;
+  };
+  let data = load();
   return {
     get: () => data,
     set(patch) {

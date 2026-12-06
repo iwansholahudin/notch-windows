@@ -245,6 +245,7 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
     return {
       // Id saja (tanpa isi/kode), dipakai proses utama untuk mengenali email OTP baru.
       otpIds: [...cache].filter(([, m]) => m.otp && !m.trash).map(([id]) => id),
+      inboxIds: inboxIds.filter((id) => !cache.get(id) || !cache.get(id).trash), // juga hanya id, untuk mengenali email baru
       count: label.threadsUnread || 0,
       otpCount: spamOtp.length + inbox.filter((m) => m.otp).length,
       spamOtpCount: spamOtp.length,

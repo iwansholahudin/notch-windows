@@ -20,28 +20,31 @@ function showView(name) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   if (name !== 'prayer') resetParallax();
   document.querySelectorAll('nav [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+  // Membuka tab menghapus lencana dan pemberitahuan tab itu (hanya bila memang ada).
+  if (mode === 'open' && ['prayer', 'mail', 'settings'].includes(name) && (alertNow || badgeText)) api.alertSeen(name);
 }
 
 let mode = 'hidden';
-let note = '';
-let noteTimer;
+// Pemberitahuan di notch ditentukan proses utama (antrean, lama tampil, hover); renderer hanya menggambar.
+let alertNow = null;
+let badgeText = '';
+let hoverQuietUntil = 0; // sampai kapan pointerenter pill diabaikan setelah ukuran pill berubah
 
-// Pill hanya berisi nama salat berikutnya dan hitung mundur, kecuali saat ada pemberitahuan singkat.
+// Pill berisi nama salat berikutnya dan hitung mundur; saat ada pemberitahuan, ikon dan teksnya.
 function drawPill() {
   const next = prayer && prayer.next;
-  const value = note || (next ? `${next.name} ${duration(next.time - Date.now())}` : '—');
+  const value = alertNow ? alertNow.text : next ? `${next.name} ${duration(next.time - Date.now())}` : '—';
   if ($('pill-text').textContent !== value) $('pill-text').textContent = value;
+  if (alertNow) document.body.dataset.alert = alertNow.kind;
+  else delete document.body.dataset.alert;
+  $('pill-badge').hidden = !badgeText;
+  if ($('pill-badge').textContent !== badgeText) $('pill-badge').textContent = badgeText;
 }
 
 function onWindow(state) {
-  if (state.note) {
-    note = state.note;
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => {
-      note = '';
-      drawPill();
-    }, 5000);
-  }
+  if ((state.alert ? state.alert.id : 0) !== (alertNow ? alertNow.id : 0)) hoverQuietUntil = performance.now() + 400;
+  alertNow = state.alert || null;
+  badgeText = state.badge || '';
   const opening = state.mode === 'open' && mode !== 'open';
   // Timer hover yang tertunda dibuang setiap kali panel dibuka atau ditutup.
   if (state.mode !== mode) resetHover();
@@ -140,7 +143,7 @@ $('panel').addEventListener('pointermove', (e) => {
 });
 $('panel').addEventListener('pointerleave', resetParallax);
 still.addEventListener('change', resetParallax);
-$('pill').addEventListener('click', () => api.pin(true));
+$('pill').addEventListener('click', () => (alertNow ? api.alertOpen() : api.pin(true)));
 $('pin').addEventListener('click', () => api.pin($('pin').getAttribute('aria-pressed') !== 'true'));
 $('close').addEventListener('click', () => {
   document.activeElement.blur();
@@ -552,14 +555,23 @@ const audio = new Audio();
 let adzanTimer;
 let lastAdzanId = 0;
 
+// Teks status "Memutar…" di Pengaturan hanya berlaku selama adzan berbunyi.
+function clearPlayingStatus() {
+  if ($('adzan-status').dataset.playing) {
+    $('adzan-status').textContent = '';
+    delete $('adzan-status').dataset.playing;
+  }
+}
+
 function stopAdzan() {
   clearTimeout(adzanTimer);
-  if (!audio.getAttribute('src')) return;
+  if (!audio.getAttribute('src')) return clearPlayingStatus();
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
   delete document.body.dataset.adzan;
   $('pill').removeAttribute('title');
+  clearPlayingStatus(); // Esc, hover, klik, selesai sendiri, atau waktu tes habis
 }
 
 async function playAdzan(cmd) {
@@ -589,7 +601,9 @@ audio.addEventListener('error', () => {
   $('adzan-status').textContent = 'Berkas adzan tidak bisa dibaca';
 });
 // Hover atau klik pill dan tombol Esc menghentikan adzan.
-$('pill').addEventListener('pointerenter', stopAdzan);
+// Pill yang membesar/mengecil karena pemberitahuan bisa memicu pointerenter palsu di bawah kursor yang diam:
+// jeda singkat, supaya hanya kursor yang benar-benar masuk yang menghentikan adzan.
+$('pill').addEventListener('pointerenter', () => performance.now() >= hoverQuietUntil && stopAdzan());
 $('pill').addEventListener('click', stopAdzan);
 document.addEventListener('keydown', (e) => e.key === 'Escape' && stopAdzan());
 
@@ -597,7 +611,11 @@ $('adzan-volume').addEventListener('input', () => ($('adzan-volume-out').textCon
 $('adzan-test').addEventListener('click', async () => {
   try {
     await api.adzan.test(Number($('adzan-volume').value));
-    $('adzan-status').textContent = 'Memutar 10 detik. Esc menghentikan.';
+    // Hanya bila memang sedang berbunyi (bisa saja sudah dihentikan sebelum jawaban tiba).
+    if (audio.getAttribute('src')) {
+      $('adzan-status').textContent = 'Memutar 10 detik. Esc menghentikan.';
+      $('adzan-status').dataset.playing = '1';
+    }
   } catch (e) {
     $('adzan-status').textContent = errorText(e);
   }

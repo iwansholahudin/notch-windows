@@ -79,3 +79,32 @@ test('bug #5: subjek pop-up tidak dipotong tanpa tanda (membungkus, bisa digulir
   assert.match(rule, /overflow-y: auto/);
   assert.match(fs.readFileSync(path.join(root, 'src', 'renderer', 'renderer.js'), 'utf8'), /reader-subject'\)\.title = m\.subject/);
 });
+
+// Bug QA #7 (encoding): tanpa BOM, tanpa mojibake (UTF-8 yang terbaca sebagai Windows-1252) di kode sumber.
+test('bug #7: src/ tanpa BOM dan tanpa pola mojibake', () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (fs.statSync(full).isDirectory()) walk(full);
+      else if (/\.(js|html|css)$/.test(name)) files.push(full);
+    }
+  };
+  walk(path.join(root, 'src'));
+  assert.ok(files.length >= 10);
+  const mojibake = /â€|âš|â†|âœ|Ã[\x80-\xbf]|Â[\xa0-\xbf]/;
+  for (const file of files) {
+    const buf = fs.readFileSync(file);
+    const rel = path.relative(root, file);
+    assert.ok(!(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf), `${rel}: ber-BOM`);
+    assert.doesNotMatch(buf.toString('utf8'), mojibake, `${rel}: teks rusak`);
+  }
+});
+
+// Bug QA #6 (kosmetik): scrollbar hanya muncul bila subjek lebih dari 4 baris (4 x 15 px + 2 px toleransi DPI).
+test('bug #6: batas tinggi subjek = 4 baris + toleransi, scrollbar hanya bila lebih', () => {
+  const css = fs.readFileSync(path.join(root, 'src', 'renderer', 'style.css'), 'utf8');
+  const rule = /#reader-subject \{([^}]*)\}/.exec(css)[1];
+  assert.match(rule, /max-height: calc\(4 \* 15px \+ 2px\)/);
+  assert.match(rule, /line-height: 15px/);
+});

@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 // Tidak ada notifikasi OS (toast/Action Center): semua pemberitahuan tampil di notch (alerts.js).
 const { app, BrowserWindow, ipcMain, screen, shell, safeStorage, Tray, Menu, nativeImage, session, protocol, dialog } = require('electron');
 const path = require('node:path');
@@ -46,7 +46,7 @@ let gmail;
 let browser;
 let reader = false; // pop-up email terbuka: panel melebar
 const READER_GRACE_MS = 2500;
-let readerGraceUntil = 0; // setelah pop-up ditutup, jendela menciut dan kursor (di âœ•) bisa jadi di luar panel: tahan sebentar
+let readerGraceUntil = 0; // setelah pop-up ditutup, jendela menciut dan kursor (di ✕) bisa jadi di luar panel: tahan sebentar
 let media;
 let mode = 'hidden'; // 'pill' | 'open' | 'hidden'
 let ready = false;
@@ -723,7 +723,7 @@ function registerIpc() {
   });
   handle('gmail:prepareMarkAll', async () => {
     if (!gmail.status().connected) throw new Error('Gmail belum terhubung');
-    if (!markReadState().active) throw new Error('Nyalakan "Tandai dibaca" di âš™ â†’ Gmail dulu');
+    if (!markReadState().active) throw new Error('Nyalakan "Tandai dibaca" di ⚙ → Gmail dulu');
     const ids = await gmail.unreadInboxIds();
     pendingMarkAll = { token: require('node:crypto').randomBytes(16).toString('hex'), ids, expires: Date.now() + MARK_ALL_TTL };
     return { count: ids.length, token: pendingMarkAll.token };
@@ -732,7 +732,7 @@ function registerIpc() {
     const pending = pendingMarkAll;
     pendingMarkAll = null;
     if (!pending || typeof token !== 'string' || token !== pending.token || Date.now() > pending.expires) throw new Error('Konfirmasi kedaluwarsa, ulangi');
-    if (!markReadState().active) throw new Error('Nyalakan "Tandai dibaca" di âš™ â†’ Gmail dulu');
+    if (!markReadState().active) throw new Error('Nyalakan "Tandai dibaca" di ⚙ → Gmail dulu');
     const marked = await gmail.markRead(pending.ids);
     pollGmail();
     return { marked };
@@ -741,7 +741,7 @@ function registerIpc() {
   handle('window:reader', (value) => {
     const wasOpen = reader;
     reader = value === true && mode === 'open';
-    if (wasOpen && !reader) readerGraceUntil = Date.now() + READER_GRACE_MS; // N: âœ• tidak boleh menciutkan seluruh panel
+    if (wasOpen && !reader) readerGraceUntil = Date.now() + READER_GRACE_MS; // N: ✕ tidak boleh menciutkan seluruh panel
     if (mode === 'open') {
       win.setBounds(bounds('open'));
       send('window', windowState());

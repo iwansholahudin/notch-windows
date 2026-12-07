@@ -2,13 +2,13 @@
 
 Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build kandidat: pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5 (7 Des 2026), menunggu uji final
+## Build kandidat: pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5/#6/#7 (7 Des 2026), menunggu uji final
 
 | | |
 |---|---|
 | File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 12:12, 123.183.958 byte) |
-| SHA256 | `9bf7a1e8031f0fd0eec483d86c83ad2999d451d2d8b697fc9fe7238e19bb0c45` |
-| Build 36096ad (lolos QA dengan 2 bug rendah) | `dist\arsip-kandidat-1018\` (SHA256 `4350409e…ad71e8b`) |
+| SHA256 | `f2db0586c31ddfaeb757b3142b2d0977a7cfd5e6e9c7c5a843e7150b9f2536f6` |
+| Build sebelumnya (bd34767, lolos QA dengan bug #6/#7) | `dist\arsip-kandidat-1212\` (SHA256 `9bf7a1e8…bb0c45`) |
 | Kandidat sebelum perbaikan review | `dist\arsip-kandidat-0820\` (SHA256 `e666dace…6e315f5`, tidak dirilis) |
 | Build N13 (`dd8624c`) | `dist\arsip-n13-0813\` (SHA256 `59b713b2…dada165`) |
 
@@ -24,6 +24,8 @@ Perubahan:
 - N16: `harden-acl.ps1` hanya mengubah ACL (termasuk `icacls /reset /T`) bila nama folder instalasi persis "Notch Windows". Folder lain dilewati (kode 11) dan installer menampilkan peringatan.
 - Bug QA #4: ✕ di pop-up email tidak lagi menciutkan panel. Setelah pop-up ditutup, panel ditahan terbuka 2,5 detik (jendela kembali 300 px sehingga kursor yang tadi di ✕ ada di luar panel); bila kursor tetap di luar, panel menciut seperti biasa.
 - Bug QA #5: subjek panjang di pop-up membungkus penuh (maks 4 baris, lebih dari itu bisa digulir) dan tooltip memuat subjek lengkap; tidak ada lagi teks terpotong.
+- Bug QA #6: scrollbar subjek hanya muncul bila lebih dari 4 baris (`max-height: calc(4 * 15px + 2px)`).
+- Bug QA #7: teks rusak (mojibake) di `src/main/main.js` diperbaiki (pesan galat `⚙ →`, komentar `✕`); berkas disimpan UTF-8 tanpa BOM. Unit test menjaga src/ dari BOM dan pola mojibake.
 - Tes e2e "20x buka dengan kursor di atas ikon" dibuat deterministik: menunggu kondisi (panel terbuka, batas 3 dtk) dan menunggu pill kosong sebelum kursor datang, bukan jeda tetap 550 ms. Penyebab flake yang ditemukan: pemberitahuan yang sedang tampil di pill menahan hover dan, setelah selesai, panel menunggu kursor keluar dulu (perilaku yang disengaja). Satu kegagalan (19/20, satu putaran tidak terbuka dalam 3 dtk) terjadi pada versi tes lama sebelum perbaikan, jadi penyebabnya tidak dibuktikan langsung; dengan tes baru 6 run dev berturut-turut lulus 20/20 (waktu buka maks 284 ms).
 - Hook uji (`NOTCH_TEST_GOOGLE`, `NOTCH_TEST_BROWSER_LOG`, `NOTCH_TEST_HELPER`, `NOTCH_TEST_INSTALL_DIR`) lewat `src/main/testhooks.js`: mati bila dimuat dari `app.asar`, tanpa folder uji, atau bila folder uji = `%APPDATA%\NotchWindows`. Google tiruan hanya `http://127.0.0.1:<port>`.
 

@@ -795,7 +795,9 @@ const check = (name, ok, detail = '') => {
     }
   }
   // ---------- Gmail (pop-up, tandai dibaca, scope), Chrome, garis salat: Google tiruan ----------
-  await runMailChecks({ exe, args: [root], port: PORT, check, shots });
+  // E2E_SCALE=1.25 npm run e2e: jalankan cek email (termasuk scrollbar subjek) pada skala DPI tersebut
+  const mailScale = process.env.E2E_SCALE ? [`--force-device-scale-factor=${Number(process.env.E2E_SCALE)}`] : [];
+  await runMailChecks({ exe, args: [...mailScale, root], port: PORT, check, shots });
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(electronCopy, { recursive: true, force: true });
   if (release) {

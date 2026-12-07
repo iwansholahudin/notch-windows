@@ -257,7 +257,29 @@ async function runMailChecks({ exe, args = [], port, check, label = '', shots, m
     const cut = !longSubject || (longSubject.scroll > longSubject.client + 1 && !/auto|scroll/.test(longSubject.overflowY));
     check(tag('Subjek panjang di pop-up: tidak ada teks terpotong (membungkus penuh, bila lebih dari 4 baris bisa digulir)'), Boolean(longSubject) && longSubject.text === LONG_SUBJECT && !cut && longSubject.bottom <= longSubject.body + 1, longSubject ? JSON.stringify({ lines: Math.round(longSubject.scroll / 15), scroll: longSubject.scroll, client: longSubject.client, overflowY: longSubject.overflowY }) : 'tidak terbuka');
     check(tag('Subjek panjang: tooltip memuat subjek lengkap'), Boolean(longSubject) && longSubject.title === LONG_SUBJECT);
+    // Scrollbar subjek (regresi #6): 1-4 baris tanpa scrollbar; 5+ baris bisa digulir. Lebar sama = tak ada scrollbar.
+    const SUBJECTS = {
+      1: 'Rapat singkat',
+      3: 'Lowongan kerja: Senior Software Engineer (Backend, Node.js dan Electron) untuk tim produk Windows, penempatan Jakarta',
+      4: 'Lowongan kerja: Senior Software Engineer (Backend, Node.js dan Electron) untuk tim produk Windows, penempatan Jakarta, gaji kompetitif, lamar cepat ya',
+      6: 'Lowongan kerja: Senior Software Engineer (Backend, Node.js dan Electron) untuk tim produk Windows, penempatan Jakarta, gaji kompetitif, lamar sebelum akhir bulan ini ya, kuota terbatas, tes online menyusul, hubungi HRD kami segera'
+    };
+    const lines = {};
+    for (const [n, subj] of Object.entries(SUBJECTS)) {
+      const id = `m-lines${n}`;
+      google.state.messages.push({ id, labelIds: ['INBOX'], internalDate: String(Date.now() - 400000 - Number(n)), snippet: 'Uji baris', headers: { From: 'Uji <uji@contoh.test>', Subject: subj }, parts: [{ mimeType: 'text/plain', data: 'Isi uji.' }] });
+      await page.run(`openMail(${JSON.stringify(id)})`);
+      lines[n] = await until(() => page.run(`(() => { const s = document.getElementById('reader-subject'); if (s.textContent !== ${JSON.stringify(subj)}) return null; return { sh: s.scrollHeight, ch: s.clientHeight, ow: s.offsetWidth, cw: s.clientWidth, oy: getComputedStyle(s).overflowY }; })()`), 6000, 150);
+      await page.run('document.getElementById("reader-close").click()');
+      await sleep(150);
+    }
+    const noBar = (l) => l && l.sh <= l.ch + 1 && l.ow === l.cw;
+    check(tag('Subjek 1-4 baris: tanpa scrollbar (scrollHeight <= clientHeight, offsetWidth = clientWidth)'), [1, 3, 4].every((n) => noBar(lines[n])), JSON.stringify(lines));
+    check(tag('Subjek 6 baris: bisa digulir (scrollHeight > clientHeight, overflow-y auto)'), Boolean(lines[6]) && lines[6].sh > lines[6].ch && lines[6].oy === 'auto', JSON.stringify(lines[6]));
     if (shots) await page.shot(path.join(shots, 'subjek-panjang.png'));
+    await page.run('openMail("m-long")'); // kembalikan pop-up subjek panjang untuk uji ✕ di bawah
+    await until(() => page.run(`document.getElementById('reader-subject').textContent === ${JSON.stringify(LONG_SUBJECT)} && getComputedStyle(document.getElementById('mail-reader')).display !== 'none' ? true : null`), 6000, 150);
+    await sleep(300);
     const rb = await page.run('window.notch.init().then((s) => s.window.bounds)');
     cursorAt({ x: rb.x + rb.width - 14, y: rb.y + 12 }); // di atas ✕, di luar lebar panel biasa (300)
     await sleep(500);

@@ -102,9 +102,10 @@ test('bug #7: src/ tanpa BOM dan tanpa pola mojibake', () => {
 });
 
 // Bug QA #6 (kosmetik): scrollbar hanya muncul bila subjek lebih dari 4 baris (4 x 15 px + 2 px toleransi DPI).
-test('bug #6: batas tinggi subjek = 4 baris + toleransi, scrollbar hanya bila lebih', () => {
+test('bug #6: subjek 4 baris (16 px) muat di max-height 64 px; scrollbar hanya bila lebih dari 4 baris', () => {
   const css = fs.readFileSync(path.join(root, 'src', 'renderer', 'style.css'), 'utf8');
   const rule = /#reader-subject \{([^}]*)\}/.exec(css)[1];
-  assert.match(rule, /max-height: calc\(4 \* 15px \+ 2px\)/);
-  assert.match(rule, /line-height: 15px/);
+  assert.match(rule, /line-height: 16px/);
+  assert.match(rule, /max-height: 64px/);
+  assert.match(rule, /overflow-y: auto/);
 });

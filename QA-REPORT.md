@@ -339,3 +339,86 @@ Installer: `dist\NotchWindows-Setup-1.0.0.exe`, SHA256 `c85f7574d4ebd1423d9bd684
 **LAYAK RILIS, dengan catatan.** Gmail, badge OTP, tata letak, dan semua uji otomatis lulus. Catatan:
 - Hover tab 20 percobaan belum diulang. Tidak memblokir rilis, tetapi perlu diuji sebelum rilis berikutnya.
 - Taskbar di atas dan multi-monitor belum diuji (layar tunggal).
+
+
+## Adzan (commit c408261, installer SHA256 3459C5057557F20967326E26E9F7AF64B50F43E110F115202545A23C4DC194AE)
+
+### Pemasangan dan otomatis
+- Hash installer cocok; commit c408261. Tidak di-uninstall.
+- `npm test` 39/39. `npm run e2e` 102/102. `npm run e2e:packaged` 16/16.
+
+### Audio nyata, diukur dengan peak meter Core Audio (sesi proses; skrip `audio-peak.ps1`)
+- Pengguna mengonfirmasi suara "Tes adzan" terdengar. Peak meter sesi Notch Windows juga naik (0,23-0,55) saat diputar dan 0,0000 saat diam.
+- Esc (aplikasi terpasang, tes 10 detik): suara mulai 06:11:24,3; berhenti 06:11:27,5, ±0,2 detik setelah Esc dikirim, jauh sebelum 10 detik.
+- Hover pill (terpasang): berhenti dalam ±0,2 detik. Hover dengan kursor asli menghentikan adzan yang sedang berbunyi.
+- Klik pill: dicek di e2e dan di instance dev (`pill.click()` menghentikan). Tidak diklik manual karena hover selalu mendahului klik.
+
+### Pemicu waktu salat (instance dev, jam tiruan lewat test-input.json, audio nyata)
+- Ashar +3 detik: diputar (pill "Waktu Ashar", volume 0,8), peak 0,25-0,55.
+- Hover menghentikan: peak 0,0000 dalam <0,4 detik; tidak diputar ulang untuk waktu yang sama (4 detik dan 5 detik berikutnya).
+- Maghrib +3 menit (lewat dari 2 menit): tidak diputar.
+- Diputar sekitar 2-5 detik setelah jam tiruan diubah (polling).
+
+### Diam saat layar penuh (instance dev senyap, layar penuh Edge SUNGGUHAN lewat F11 pada halaman kosong, bukan YouTube)
+- Diam aktif + layar penuh asli: mode pill "hidden"; Isya +3 detik TIDAK diputar.
+- Keluar layar penuh: pill kembali; Dzuhur +3 detik diputar; hover menghentikan.
+- Catatan: layar penuh diuji dengan F11, bukan video YouTube. Deteksi aplikasi memakai status layar penuh Windows, jadi sama untuk keduanya, tetapi video YouTube tidak dicoba kali ini.
+
+### Ganti suara lewat dialog file asli (aplikasi terpasang)
+- `bukan-mp3.mp3` (teks bernama .mp3): ditolak, "Isi berkas bukan MP3".
+- `besar.mp3` 21 MB: ditolak, "Berkas lebih dari 20 MB".
+- `teks.txt`: ditolak, "Hanya berkas .mp3 yang diterima".
+- Pilihan lama tetap bawaan setelah tiga penolakan.
+- `uji-qa.mp3` (potongan audio bawaan, 120000 byte, buatan sendiri): diterima, disalin ke `%APPDATA%\NotchWindows\adzan\adzan-custom.mp3` (120000 byte), label "Suara: uji-qa.mp3".
+- Berkas asli dihapus, lalu Tes adzan: tetap berbunyi (peak meter naik), Esc menghentikan.
+- "Suara bawaan": kembali ke bawaan dan folder adzan kosong.
+- Dialog menampilkan berkas pengguna di Downloads; tidak disentuh.
+
+### Regresi singkat
+- Gmail tetap terhubung (badge 73-74 belum dibaca). Hover pill, tab, panel Pengaturan, dan klik berfungsi.
+- Catatan, musik, dan salat tidak diulang manual di bagian ini; sudah di e2e (102/102).
+
+### Temuan dan catatan
+- **Maghrib tidak dicentang** pada Pengaturan > Adzan di aplikasi terpasang saat saya melihatnya. Default seharusnya semua aktif. Bukan saya yang mengubahnya; mungkin pilihan pengguna atau hasil uji lain. Tidak diubah. Kalau tidak disengaja, adzan Maghrib tidak akan berbunyi.
+- Status "Memutar 10 detik. Esc menghentikan." tidak dihapus setelah adzan berhenti (kosmetik, tidak memblokir).
+- Saat panel terbuka, pill tersembunyi; menghentikan adzan hanya lewat Esc (sudah berfungsi).
+- Uji bertabrakan sebentar dengan e2e Naufal (jendela dev menimpa jendela terpasang); diulang setelah selesai.
+- Tidak diuji: taskbar di atas dan multi-monitor (satu layar).
+- Penggunaan layar: aplikasi sempat disematkan (pin) selama uji dan sudah dilepas. Edge uji (profil sementara) sudah ditutup.
+
+### Keputusan
+- **Layak rilis**, dengan catatan Maghrib (cek apakah disengaja) dan layar penuh YouTube yang belum dicoba (F11 sudah mewakili). Semua perilaku yang diminta terbukti: audio nyata, Esc/hover berhenti <1 detik, pemicu tepat waktu dan sekali saja, lewat 2 menit tidak diputar, diam saat layar penuh, dan ganti suara dengan tolak file salah.
+
+## Notifikasi notch (commit c58f022, installer SHA256 9D3761D5314CB8AABA614952AC068A2C58DF35F9A1DCFD56596F127C6CECFF09)
+
+### Pemasangan
+- Hash dan commit cocok. Dipasang sebagai upgrade senyap di atas build sebelumnya, tanpa uninstall. Lokasi terpasang saat ini `D:\OpenBot\Notch\Notch Windows` (bukan lagi `%LOCALAPPDATA%\Programs`; folder lama tidak ada, kemungkinan sudah dipindah oleh Raffi sebelumnya). Data (Gmail, catatan, setelan) tetap ada.
+- `npm test` 57/57. `npm run e2e` 126/126. `npm run e2e:packaged` 26/26.
+
+### Tidak ada toast Windows
+- Riwayat notifikasi Windows (`wpndatabase.db`, salinan sementara, sudah dihapus): handler `id.notchwindows.app` 50 notifikasi lama, TERAKHIR 07-12 06:00 (build lama, e2e lama). Tidak ada satu pun sejak build ini dipasang (06:59) maupun selama uji dev (lebih dari 8 pemicu). Satu `electron.app.Electron` pada 06:09 berasal dari uji dev saya dengan build sebelumnya (c408261), bukan build ini.
+- e2e:packaged juga memeriksa isi `app.asar` (14 berkas): tidak memanggil Notification OS.
+
+### Pemberitahuan di notch (instance dev, jam tiruan, senyap, pengamat terus-menerus)
+- Antrean: Ashar tampil ±4,6 detik, lalu Maghrib ±5 detik, lalu pill normal. Satu pada satu waktu.
+- Ukuran: pill membesar 160 -> 271 lebar saat ada pemberitahuan.
+- Hover menahan: pemberitahuan "Waktu Isya" yang seharusnya hilang ±5 detik tetap tampil selama kursor di pill dan hilang 1,5 detik setelah kursor pergi (±12 detik total). Panel tidak terbuka saat hover pada pemberitahuan.
+- Ditahan saat panel terbuka: pemberitahuan tampil setelah panel ditutup.
+- Klik pill saat pemberitahuan: membuka panel dan pemberitahuan hilang (tab Salat; tab Gmail/Pengaturan hanya di e2e karena Gmail tidak bisa dipicu tanpa login).
+- Fullscreen asli (Edge F11): pill tersembunyi dan pemberitahuan tidak tampil selama fullscreen; setelah keluar, "Waktu Dzuhur" tampil ±5 detik. (Pada percobaan pertama pengamatan saya terlambat; diulang dengan pengamat terus-menerus.)
+- Lencana: untuk salat tidak ada lencana (hanya email/OTP); lencana email diuji di e2e, tidak dengan Gmail asli.
+
+### Aplikasi terpasang (kursor asli)
+- Klik tembus dan lintasan cepat: `probe-pill.ps1 -Lintasan` 15/15 (tengah dan tepi 28 px menerima klik; +32/+36/+45 px, kiri, dan kanan tembus; 5 lintasan cepat tetap pill; kursor diam membuka panel; panel menutup saat kursor pergi).
+- Hover pill membuka panel; hover ikon Catatan membuka tab Catatan tanpa klik; catatan tetap ada.
+- Gmail tetap terhubung tanpa login ulang (badge 74 belum dibaca; naik dari 66 karena email baru).
+- Adzan: Tes adzan memutar (peak meter 22,96 s -> berhenti 25,6 s setelah Esc). Teks "Memutar 10 detik. Esc menghentikan." HILANG setelah adzan berhenti (sebelumnya tertinggal).
+- Setelan pengguna tidak diubah. Maghrib masih tidak tercentang (dibiarkan; pengguna yang memutuskan). Label pengaturan kini "Pemberitahuan singkat di notch".
+
+### Belum teruji
+- Pemberitahuan nyata di aplikasi terpasang (email baru, OTP, "Gmail perlu dihubungkan ulang", waktu salat nyata): tidak bisa dipicu tanpa menunggu atau mengganggu Gmail pengguna; diuji di e2e dan dev saja.
+- Klik pemberitahuan Gmail/Pengaturan dan lencana email dengan data asli; reduced-motion; taskbar di atas; multi-monitor (satu layar).
+- Pill + hover pada pemberitahuan dengan kursor asli: hanya di dev (mode uji mematikan mouse asli).
+
+### Keputusan
+- **Layak rilis.** Tidak ada toast/Action Center, pemberitahuan hanya di notch dan berantrean, hover menahan, fullscreen menahan lalu menampilkan, status adzan ter-reset, dan tidak ada regresi pada pill, klik tembus, hover tab, catatan, Gmail, dan adzan. Catatan: perilaku pemberitahuan email/OTP asli baru terbukti lewat e2e.

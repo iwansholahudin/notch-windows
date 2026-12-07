@@ -6,12 +6,14 @@ Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disi
 
 | | |
 |---|---|
-| File | `dist\NotchWindows-Setup-1.0.0.exe` (5 Des 2026 22:51, 121.766.013 byte) |
-| SHA256 | `c85f7574d4ebd1423d9bd68430c1ac02ac4d01e333950a4318af2f6a41dbc21d` |
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 06:36, 123.162.920 byte; commit `c58f022`) |
+| SHA256 | `9d3761d5314cb8aaba614952ac068a2c58df35f9a1dcfd56596f127c6cecff09` |
 | Tanda tangan digital | tidak ada |
 
 ## Perubahan pada build final
 
+- Adzan otomatis di waktu salat (commit `c408261`): pengaturan, tombol tes, dan ganti suara. Berkas suara bawaan tidak ada di repo (lihat bagian Adzan).
+- Semua pemberitahuan tampil di notch; toast Windows dihapus (commit `c58f022`).
 - Fuse akses file (`GrantFileProtocolExtraPrivileges`) dimatikan; halaman dimuat lewat `app://notch`.
 - CSP ditambah `frame-src 'none'`.
 - Badge OTP hanya diberikan bila kode berada dekat kata kunci; badge palsu pada email notifikasi/promo hilang.
@@ -22,10 +24,11 @@ Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disi
 | Uji | Hasil |
 |---|---|
 | SHA256 cocok | Lulus |
-| `npm test` / `scripts/e2e.js` / `scripts/e2e-packaged.js` | Lulus (35/35, 77/77, 13/13) |
-| Upgrade senyap dari build 19:57: catatan dan koneksi Gmail tetap | Lulus |
+| `npm test` / `scripts/e2e.js` / `scripts/e2e-packaged.js` | Lulus (57/57, 126/126, 26/26) |
+| Upgrade senyap dari build sebelumnya: catatan dan koneksi Gmail tetap | Lulus |
+| Autostart: entri Run mengarah ke exe yang aktif | Lulus (lihat Lokasi instalasi) |
 | Gmail akun asli: tetap terhubung, angka utama cocok dengan angka dari pengguna, badge OTP | Lulus |
-| Review security (statis) | Layak |
+| Review security (statis) | Layak rilis, tanpa temuan sedang/tinggi |
 | `npm audit --omit=dev` | Lulus (0 temuan) |
 
 Rincian: [QA-REPORT.md](QA-REPORT.md) dan [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
@@ -41,6 +44,10 @@ Rincian: [QA-REPORT.md](QA-REPORT.md) dan [SECURITY-REVIEW.md](SECURITY-REVIEW.m
 | Pasang kembali: aplikasi berjalan, catatan utuh | Lulus |
 
 Belum diuji: penghapusan `gmail.dat` dan pencabutan token saat uninstall (waktu itu Gmail belum login); peringatan "izin akses Gmail BELUM dicabut" saat offline; wizard install dan uninstall lewat Settings; aplikasi benar-benar menyala setelah logout/login.
+
+### Lokasi instalasi
+
+Pada mesin uji, aplikasi terpasang di `D:\OpenBot\Notch\Notch Windows`, bukan folder bawaan. Installer ini per pengguna dan mengizinkan memilih folder; NSIS mengingat folder di `HKCU\Software\<GUID aplikasi>\InstallLocation`, jadi upgrade berikutnya memakai folder itu. Penyebabnya pemasangan manual ke D:\ (wizard atau `/D=`), bukan bug installer. Folder `%LOCALAPPDATA%\Programs\Notch Windows` sudah tidak ada. Entri autostart, pintasan, dan entri Installed apps mengarah ke lokasi D:\.
 
 ## Persyaratan sistem
 
@@ -138,6 +145,7 @@ Jangan kirim Client Secret lewat chat atau file teks.
 - Angka utama Gmail = thread belum dibaca di INBOX; bila tab kategori aktif, angka Gmail web bisa berbeda.
 - Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
 - Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
+- Adzan: berkas suara tidak ikut repo; build dari clone bersih tidak memuatnya sampai berkas ditaruh di `assets/adzan/`.
 - Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.
 - Deteksi layar penuh dengan game/video sungguhan belum diuji. Toast Windows sudah dihapus; semua pemberitahuan kini tampil di notch (lihat README).
 - Deteksi OTP memakai pola: format yang tidak lazim bisa terlewat, atau angka lain dalam email verifikasi bisa terhitung sebagai kode. Pencarian isi email dibatasi 30 kandidat INBOX dan 300 Spam.
@@ -153,7 +161,7 @@ Jangan kirim Client Secret lewat chat atau file teks.
 ## Checklist rilis
 
 Build
-- [x] Perbaikan fitur dan keamanan masuk build 22:51
+- [x] Adzan dan notifikasi di notch masuk build 06:36 (commit c58f022)
 - [ ] Nomor versi diputuskan; naikkan bila 1.0.0 sudah pernah dibagikan ke orang lain
 - [x] `npm test` 35/35, E2E 77/77, E2E paket 13/13 (QA-REPORT.md)
 - [x] `npm audit --omit=dev`: 0 temuan

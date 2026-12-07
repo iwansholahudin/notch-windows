@@ -31,5 +31,6 @@ contextBridge.exposeInMainWorld('notch', {
   onWindow: on('window'),
   onPrayer: on('prayer'),
   onMedia: on('media'),
-  onGmail: on('gmail')
+  onGmail: on('gmail'),
+  onSecurity: on('security')
 });

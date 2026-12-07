@@ -4,7 +4,7 @@
 // pemberitahuan disimpan dan baru tampil setelah pill terlihat lagi.
 const DURATION = 5000; // lama tampil (4-6 detik)
 const HOVER_HOLD = 1500; // selagi kursor di atasnya, tampil sekurangnya segini lagi
-const TABS = ['prayer', 'mail', 'settings'];
+const TABS = ['prayer', 'mail', 'music', 'settings'];
 const TEXT_MAX = 60;
 
 function createAlerts({ duration = DURATION, holdMs = HOVER_HOLD } = {}) {

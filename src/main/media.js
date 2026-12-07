@@ -96,4 +96,13 @@ function createMedia({ helperPath, onState, onFullscreen = () => {} }) {
   };
 }
 
-module.exports = { createMedia, seekCommand, COMMANDS };
+// Panel musik dimatikan (mis. helper gagal diverifikasi): tidak ada proses yang dijalankan.
+function createDisabledMedia(extra = {}) {
+  const state = { active: false, unavailable: true, ...extra };
+  const refuse = () => {
+    throw new Error('Panel musik dimatikan');
+  };
+  return { get: () => state, send: refuse, seek: refuse, kill() {}, stop() {} };
+}
+
+module.exports = { createMedia, createDisabledMedia, seekCommand, COMMANDS };

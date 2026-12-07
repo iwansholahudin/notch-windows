@@ -21,7 +21,7 @@ function showView(name) {
   if (name !== 'prayer') resetParallax();
   document.querySelectorAll('nav [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   // Membuka tab menghapus lencana dan pemberitahuan tab itu (hanya bila memang ada).
-  if (mode === 'open' && ['prayer', 'mail', 'settings'].includes(name) && (alertNow || badgeText)) api.alertSeen(name);
+  if (mode === 'open' && ['prayer', 'mail', 'music', 'settings'].includes(name) && (alertNow || badgeText)) api.alertSeen(name);
 }
 
 let mode = 'hidden';
@@ -365,7 +365,11 @@ function tickMedia() {
 function onMedia(m) {
   const active = Boolean(m.active);
   $('track-title').textContent = active ? m.title || '(tanpa judul)' : 'Tidak ada lagu';
-  $('track-artist').textContent = active ? m.artist || '' : m.unavailable ? 'Pembaca musik tidak bisa dijalankan di Windows ini.' : 'Putar musik dari aplikasi apa pun.';
+  $('track-artist').textContent = active
+    ? m.artist || ''
+    : m.tampered
+      ? 'Dimatikan: berkas helper musik tidak cocok dengan build.'
+      : m.unavailable ? 'Pembaca musik tidak bisa dijalankan di Windows ini.' : 'Putar musik dari aplikasi apa pun.';
   $('track-app').textContent = active ? m.album || (m.app || '').replace(/\.exe$/i, '') : '';
   $('track-title').title = $('track-title').textContent;
   $('track-artist').title = $('track-artist').textContent;
@@ -635,6 +639,21 @@ $('adzan-reset').addEventListener('click', async () => {
   $('adzan-status').textContent = 'Memakai suara bawaan';
 });
 
+// ---------- Keutuhan instalasi ----------
+
+// Peringatan tetap di Pengaturan (pemberitahuan di notch hanya sebentar). Semua teks lewat textContent.
+function onSecurity(s) {
+  if (!s) return;
+  const lines = [];
+  if (s.aclWritable) {
+    lines.push(`Folder aplikasi bisa diubah akun lain (${s.aclNames.join(', ')}): ${s.installDir}. ` +
+      'Pasang ulang ke lokasi bawaan, atau minta admin memperketat izin folder ini.');
+  }
+  if (s.helperTampered) lines.push('Panel musik dimatikan: MediaHelper.ps1 tidak cocok dengan build. Pasang ulang aplikasi.');
+  $('security-warn').textContent = lines.join(' ');
+  $('security-warn').hidden = lines.length === 0;
+}
+
 // ---------- Mulai ----------
 
 (async () => {
@@ -643,7 +662,9 @@ $('adzan-reset').addEventListener('click', async () => {
   api.onMedia(onMedia);
   api.onGmail(onGmail);
   api.onAdzan(playAdzan);
+  api.onSecurity(onSecurity);
   const state = await api.init();
+  onSecurity(state.security);
   onWindow(state.window);
   onPrayer(state.prayer);
   onMedia(state.media);

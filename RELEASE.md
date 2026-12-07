@@ -49,6 +49,17 @@ Belum diuji: penghapusan `gmail.dat` dan pencabutan token saat uninstall (waktu 
 
 Pada mesin uji, aplikasi terpasang di `D:\OpenBot\Notch\Notch Windows`, bukan folder bawaan. Installer ini per pengguna dan mengizinkan memilih folder; NSIS mengingat folder di `HKCU\Software\<GUID aplikasi>\InstallLocation`, jadi upgrade berikutnya memakai folder itu. Penyebabnya pemasangan manual ke D:\ (wizard atau `/D=`), bukan bug installer. Folder `%LOCALAPPDATA%\Programs\Notch Windows` sudah tidak ada. Entri autostart, pintasan, dan entri Installed apps mengarah ke lokasi D:\.
 
+### Izin folder instalasi (N13)
+
+Folder di luar `%LOCALAPPDATA%` (misalnya `D:\...`) biasanya mewarisi izin drive, seperti `Authenticated Users: Modify` pada `D:\`. Akibatnya akun lain di komputer bisa mengganti berkas aplikasi. Sejak commit hardening N13:
+
+- **Installer**, setelah instal maupun upgrade: bila folder pilihan BUKAN di bawah `%LOCALAPPDATA%`, `build\harden-acl.ps1` memutus pewarisan ACL folder itu. Full Control hanya diberikan ke pengguna yang memasang (SID), SYSTEM, dan Administrators, dan isi folder direset agar hanya mewarisi ACL baru. Folder pilihan tetap dipakai. Folder di bawah `%LOCALAPPDATA%` tidak diubah, karena ACL-nya sudah benar.
+- **Bila gagal** (misalnya folder dibuat admin, sehingga pengguna biasa tidak berhak mengubah izinnya): wizard menampilkan peringatan "Izin folder instalasi tidak bisa diperketat". Pada pemasangan senyap (`/S`) peringatan ini tidak tampil, dan aplikasi tetap terpasang. Perbaiki dengan pasang ulang ke lokasi bawaan, atau minta admin menjalankan `icacls "<folder>" /inheritance:r /grant:r "*<SID pengguna>:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"`.
+- **Aplikasi**, setiap startup: memeriksa ACL folder aplikasi, `resources\`, exe, `app.asar`, dan `MediaHelper.ps1`. Bila Users, Authenticated Users, Everyone, Interactive, atau Guests bisa menulis, notch menampilkan "Folder aplikasi bisa diubah akun lain" dan Pengaturan menampilkan peringatan tetap. Aplikasi tidak diblokir.
+- **Fuse** `EnableEmbeddedAsarIntegrityValidation` aktif, bersama `OnlyLoadAppFromAsar`. Bila `app.asar` diubah, aplikasi menolak berjalan.
+- **MediaHelper.ps1**: SHA256-nya dibakukan saat build (`src\main\helperHash.json`). Isi helper yang cocok disalin ke `%APPDATA%\NotchWindows\media-helper.ps1`, dan salinan itulah yang dijalankan. Bila tidak cocok, panel musik dan deteksi layar penuh mati, lalu notch menampilkan "Panel musik mati: helper diubah".
+- **Tidak tertutup:** penggantian `Notch Windows.exe` atau DLL yang ditaruh di folder SEBELUM ACL diperketat. Berkas tambahan milik akun lain juga tidak dihapus. Bila folder pernah terbuka, pasang ulang ke folder baru.
+
 ## Persyaratan sistem
 
 - Windows 11 64-bit (x64). Versi Windows lain belum diuji.
@@ -145,7 +156,7 @@ Jangan kirim Client Secret lewat chat atau file teks.
 - Angka utama Gmail = thread belum dibaca di INBOX; bila tab kategori aktif, angka Gmail web bisa berbeda.
 - Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
 - Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
-- Bila diinstal di luar `%LOCALAPPDATA%`, pastikan folder tidak bisa ditulis akun lain (N13).
+- Bila diinstal di luar `%LOCALAPPDATA%`, installer memperketat izin folder itu. Bila gagal, wizard memperingatkan (tidak tampil saat `/S`) dan aplikasi memperingatkan di notch. Lihat "Izin folder instalasi (N13)".
 - Adzan: berkas suara tidak ikut repo; build dari clone bersih tidak memuatnya sampai berkas ditaruh di `assets/adzan/`.
 - Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.
 - Deteksi layar penuh dengan game/video sungguhan belum diuji. Toast Windows sudah dihapus; semua pemberitahuan kini tampil di notch (lihat README).

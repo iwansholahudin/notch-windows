@@ -87,6 +87,9 @@ Struktur: `src/main` (proses utama), `src/renderer` (UI), `native` (skrip GSMTC)
 ## Keamanan
 
 - Build rilis menolak `--remote-debugging-port`.
+- Fuse `EnableEmbeddedAsarIntegrityValidation` dan `OnlyLoadAppFromAsar` aktif, sehingga `app.asar` yang diubah ditolak.
+- Installer memperketat izin folder instalasi di luar `%LOCALAPPDATA%` (`build/harden-acl.ps1`). Aplikasi memperingatkan di notch bila folder itu bisa diubah akun lain.
+- `MediaHelper.ps1` hanya dijalankan bila SHA256-nya sama dengan yang dibakukan saat build (`npm run dist` menjalankan `scripts/helper-hash.js`). Setelah mengubah helper, jalankan `node scripts/helper-hash.js`. Rinciannya ada di `RELEASE.md` bagian "Izin folder instalasi (N13)".
 - `npm audit` melaporkan temuan di rantai `electron-builder` (termasuk `tar`, high). Hanya dipakai saat build dan tidak masuk installer; diterima untuk 1.0.0. Jalankan build hanya di mesin tepercaya dan perbarui begitu versi perbaikan tersedia.
 
 Lihat `SECURITY-REQUIREMENTS.md`. Renderer di-sandbox tanpa Node; token hanya ada di proses utama; tidak ada secret di source atau installer; tidak ada log data pengguna.

@@ -23,6 +23,7 @@ Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontr
 - **SEC-3** Token tidak boleh masuk ke renderer. Renderer hanya meminta data (misalnya "ambil ringkasan notifikasi") lewat IPC; main process yang memegang token.
 - **SEC-4** Tidak ada secret, token, API key, atau client secret di source code, commit, installer, atau file yang ikut build. Tambahkan `.env` dan file kredensial ke `.gitignore`.
 - **SEC-5** Hapus token dari memori secepat mungkin; jangan mencatatnya ke variabel global atau objek yang diserialisasi.
+- **SEC-6** (N13) Folder instalasi tidak boleh bisa ditulis akun lain. Untuk folder di luar `%LOCALAPPDATA%`, installer memutus pewarisan ACL dan memberi Full hanya ke pengguna, SYSTEM, dan Administrators. Aplikasi memeriksa ACL itu saat startup dan memperingatkan di notch. `app.asar` dilindungi fuse integritas. `MediaHelper.ps1` dicocokkan dengan SHA256 yang dibakukan saat build sebelum dijalankan; bila tidak cocok, panel musik mati.
 
 ## 3. Tidak Ada Secret di Log
 

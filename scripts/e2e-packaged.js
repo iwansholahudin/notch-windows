@@ -2,7 +2,7 @@
 // Uji MENJALANKAN paket rilis: node scripts/e2e-packaged.js [dist\win-unpacked]
 // Build rilis menolak port debug, jadi yang dijalankan adalah SALINAN paket di folder sementara dengan
 // exe dinamai electron.exe (binary, fuse, dan app.asar identik). Data memakai folder sementara.
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -29,12 +29,39 @@ const LAYOUT = `(() => {
   return { width: innerWidth, overflow: document.documentElement.scrollWidth - innerWidth, outside: [...new Set(outside)].slice(0, 5), cut: [...new Set(cut)].slice(0, 5) };
 })()`;
 
+// Jalankan salinan paket dan sambungkan ke halamannya. run = null bila halaman tidak pernah terbuka.
+async function launchCopy(exePath, dataDir, stdio = 'ignore') {
+  const proc = spawn(exePath, [`--remote-debugging-port=${PORT}`], { env: testEnv(dataDir), stdio });
+  let exited = false;
+  proc.on('exit', () => (exited = true));
+  let target;
+  for (let i = 0; i < 40 && !target && !exited; i++) {
+    await sleep(500);
+    target = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((list) => list.find((t) => t.type === 'page' && t.url.startsWith('app://')), () => null);
+  }
+  if (!target) return { proc, run: null, close() {} };
+  await sleep(2500);
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = reject)));
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    pending.get(message.id)?.(message);
+  };
+  const run = (expression) => new Promise((resolve, reject) => {
+    pending.set(++id, (m) => (m.result?.exceptionDetails || m.error ? reject(new Error(m.error?.message || m.result.exceptionDetails.exception.description)) : resolve(m.result.result.value)));
+    ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+  });
+  return { proc, run, close: () => ws.close() };
+}
 (async () => {
   let app;
   try {
     const exe = path.join(unpacked, 'Notch Windows.exe');
     const wire = await getCurrentFuseWire(exe);
     check('fuse GrantFileProtocolExtraPrivileges di exe rilis: Disabled', wire[FuseV1Options.GrantFileProtocolExtraPrivileges] === 48);
+    check('fuse EnableEmbeddedAsarIntegrityValidation dan OnlyLoadAppFromAsar di exe rilis: Enabled', wire[FuseV1Options.EnableEmbeddedAsarIntegrityValidation] === 49 && wire[FuseV1Options.OnlyLoadAppFromAsar] === 49);
     const copy = path.join(work, 'app');
     fs.cpSync(unpacked, copy, { recursive: true });
     fs.renameSync(path.join(copy, 'Notch Windows.exe'), path.join(copy, 'electron.exe'));
@@ -134,7 +161,74 @@ const LAYOUT = `(() => {
       return /\bnew\s+(?:electron\.)?Notification\b|Notification\.isSupported|showNotification|\btoast\b/i.test(text) || (/main\.js$/.test(f) && /require\('electron'\)/.test(text) && /\{[^}]*\bNotification\b[^}]*\}\s*=\s*require\('electron'\)/.test(text));
     });
     check('Isi app.asar tidak memanggil Notification OS atau toast', packed.length >= 8 && offenders.length === 0, offenders.join(', ') || `${packed.length} berkas diperiksa`);
+
+    // ---------- Keutuhan instalasi (paket asli di folder sementara: bersih) ----------
+    const sec0 = await run('window.notch.init().then((s) => ({ security: s.security, media: s.media }))');
+    check('Keutuhan di paket rilis: folder aplikasi tidak terbuka untuk akun lain, tanpa peringatan', sec0.security.aclChecked && !sec0.security.aclWritable && !sec0.security.helperTampered, JSON.stringify(sec0.security));
+    const packedHelper = path.join(unpacked, 'resources', 'MediaHelper.ps1');
+    check('Keutuhan di paket rilis: resources\\MediaHelper.ps1 cocok dengan hash yang dibakukan, salinan terverifikasi dipakai', !sec0.media.tampered && fs.existsSync(path.join(data, 'media-helper.ps1')) && fs.readFileSync(path.join(data, 'media-helper.ps1')).equals(fs.readFileSync(packedHelper)), JSON.stringify(sec0.media));
     ws.close();
+    app.kill();
+    await sleep(2500);
+
+    // ---------- Folder terbuka untuk Authenticated Users + MediaHelper diubah akun lain ----------
+    fs.appendFileSync(path.join(copy, 'resources', 'MediaHelper.ps1'), '\n# diubah akun lain\n');
+    execFileSync(path.join(process.env.SystemRoot, 'System32', 'icacls.exe'), [copy, '/grant', '*S-1-5-11:(OI)(CI)M']);
+    const data2 = path.join(work, 'data2');
+    fs.mkdirSync(data2);
+    fs.writeFileSync(path.join(data2, 'test-input.json'), JSON.stringify({ cursor: { x: -10000, y: -10000 } }));
+    const second = await launchCopy(path.join(copy, 'electron.exe'), data2);
+    app = second.proc;
+    if (!second.run) throw new Error('paket dengan folder terbuka tidak membuka halaman');
+    const run2 = second.run;
+    await run2('document.getElementById("consent-manual").click()');
+    await sleep(400);
+    await run2('document.getElementById("close").click()');
+    let sec;
+    for (let i = 0; i < 40 && !(sec && sec.security.aclChecked); i++) {
+      await sleep(500);
+      sec = await run2('window.notch.init().then((s) => ({ security: s.security, media: s.media, mode: s.window.mode }))');
+    }
+    check('Keutuhan di paket rilis: folder yang bisa ditulis Authenticated Users terdeteksi, aplikasi tetap jalan', sec.security.aclWritable && sec.security.aclNames.includes('Authenticated Users') && sec.mode === 'pill', JSON.stringify(sec.security));
+    check('Keutuhan di paket rilis: MediaHelper.ps1 yang diubah tidak dijalankan, panel musik nonaktif', sec.security.helperTampered && sec.media.tampered && !fs.existsSync(path.join(data2, 'media-helper.ps1')), JSON.stringify(sec.media));
+    const warnings = new Set();
+    for (let i = 0; i < 60 && warnings.size < 2; i++) {
+      const info = await run2('({ alert: document.body.dataset.alert || "", text: document.getElementById("pill-text").textContent.trim(), fits: document.getElementById("pill").scrollWidth <= document.getElementById("pill").clientWidth })');
+      if (info.alert === 'warn') warnings.add(info.text + (info.fits ? '' : ' [terpotong]'));
+      await sleep(250);
+    }
+    check('Keutuhan di paket rilis: peringatan tampil di notch, muat tanpa terpotong', warnings.has('Folder aplikasi bisa diubah akun lain') && warnings.has('Panel musik mati: helper diubah'), [...warnings].join(' | '));
+    await run2('document.getElementById("pill").click()');
+    await sleep(800);
+    await run2('showView("settings")');
+    await sleep(400);
+    const warnText = await run2('document.getElementById("security-warn").hidden ? "" : document.getElementById("security-warn").textContent');
+    check('Keutuhan di paket rilis: Pengaturan menampilkan peringatan tetap', warnText.includes('Folder aplikasi bisa diubah akun lain') && warnText.includes('MediaHelper.ps1'), warnText);
+    const l2 = await run2(LAYOUT);
+    check('panel settings dengan peringatan keutuhan: tidak ada teks terpotong', l2.overflow <= 0 && !l2.outside.length && !l2.cut.length, JSON.stringify(l2));
+    second.close();
+    app.kill();
+    await sleep(2500);
+
+    // ---------- app.asar diubah: fuse integritas menolak menjalankan ----------
+    const copyAsar = path.join(copy, 'resources', 'app.asar');
+    const { header, headerSize } = asar.getRawHeader(copyAsar);
+    const entry = header.files.src.files.main.files['main.js'];
+    const mainJs = asar.extractFile(copyAsar, path.join('src', 'main', 'main.js'));
+    const at = mainJs.indexOf('Tidak ada notifikasi OS'); // di dalam komentar: JS tetap sah, hanya isinya berubah
+    const fd = fs.openSync(copyAsar, 'r+');
+    fs.writeSync(fd, Buffer.from('X'), 0, 1, 8 + headerSize + Number(entry.offset) + at);
+    fs.closeSync(fd);
+    const altered = asar.extractFile(copyAsar, path.join('src', 'main', 'main.js')).includes('Xidak ada notifikasi OS');
+    const data3 = path.join(work, 'data3');
+    fs.mkdirSync(data3);
+    let stderr = '';
+    const third = await launchCopy(path.join(copy, 'electron.exe'), data3, ['ignore', 'ignore', 'pipe']);
+    app = third.proc;
+    third.proc.stderr?.on('data', (d) => (stderr += d));
+    const code = await Promise.race([new Promise((r) => (third.proc.exitCode !== null ? r(third.proc.exitCode) : third.proc.on('exit', (c) => r(c)))), sleep(15000).then(() => 'masih jalan')]);
+    const integrityLog = /integrity/i.test(stderr);
+    check('app.asar yang diubah (satu byte di komentar) ditolak: aplikasi tidak memuat halaman dan keluar', altered && !third.run && code !== 'masih jalan' && code !== 0, `exit ${code}${integrityLog ? ', log: integrity check failed' : ''}`);
   } catch (e) {
     check('uji paket berjalan', false, e.message);
   } finally {

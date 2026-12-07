@@ -1,0 +1,3 @@
+# Hash MediaHelper.ps1 dibakukan saat build (src/main/helperHash.json): byte-nya tidak boleh diubah
+# oleh konversi akhir baris git.
+native/MediaHelper.ps1 -text

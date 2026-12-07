@@ -10,12 +10,14 @@ const prayer = require('./prayer');
 const location = require('./location');
 const { settingsStore, migrateSettings, notesStore, encryptedFile } = require('./store');
 const { createGmail, GmailError } = require('./gmail');
-const { createMedia } = require('./media');
+const { createMedia, createDisabledMedia } = require('./media');
+const integrity = require('./integrity');
+const helperHash = require('./helperHash.json');
 const { createAutohide, triggerZone, inside } = require('./autohide');
 
 const APP_ID = 'id.notchwindows.app';
 // alert = pill yang membesar sebentar untuk pemberitahuan.
-const SIZE = { pill: { width: 160, height: 30 }, alert: { width: 270, height: 40 }, open: { width: 300, height: 225 } };
+const SIZE = { pill: { width: 160, height: 30 }, alert: { width: 300, height: 40 }, open: { width: 300, height: 225 } };
 const PRAYER_ALERT_TTL = 10 * 60 * 1000; // pemberitahuan salat yang tertahan (layar penuh) basi setelah ini
 const MAIL_ALERT_TTL = 30 * 60 * 1000;
 const CURSOR_POLL_MS = 60;
@@ -64,6 +66,8 @@ let alertShown = null; // pemberitahuan yang sedang tampil di pill
 let mailBaseline = null; // id email (INBOX dan OTP) pada pemeriksaan terakhir; hanya di memori
 let reauthNotified = false;
 let lastInject = 0;
+// Hasil pemeriksaan keutuhan instalasi (lihat integrity.js).
+let security = { aclChecked: false, aclWritable: false, aclNames: [], installDir: '', helperTampered: false };
 
 const adzanDir = () => path.join(app.getPath('userData'), 'adzan');
 const dataFile = (name) => path.join(app.getPath('userData'), name);
@@ -462,8 +466,50 @@ function settingsView() {
   };
 }
 
+// ---------- Keutuhan instalasi ----------
+
+// Kode berjalan dari app.asar (paket rilis, juga salinan uji yang exe-nya dinamai electron.exe).
+const fromAsar = /[\\/]app\.asar[\\/]/.test(__dirname);
+
+// MediaHelper.ps1 hanya dijalankan bila SHA256-nya sama dengan yang dibakukan saat build.
+// Yang dijalankan adalah salinan isi yang sudah diperiksa (di folder data pengguna), bukan berkas asli.
+function startMedia() {
+  const onState = (state) => send('media', state);
+  let source = fromAsar ? path.join(process.resourcesPath, 'MediaHelper.ps1') : path.join(root, 'native', 'MediaHelper.ps1');
+  if (testDataDir && process.env.NOTCH_TEST_HELPER) source = process.env.NOTCH_TEST_HELPER; // hanya uji mode dev
+  const verified = integrity.verifyHelper(source, helperHash.sha256);
+  let helperPath = null;
+  if (verified.ok) {
+    try {
+      helperPath = integrity.installVerifiedHelper(verified.buffer, dataFile('media-helper.ps1'));
+    } catch {
+      helperPath = null;
+    }
+  }
+  if (!helperPath) {
+    security = { ...security, helperTampered: true };
+    media = createDisabledMedia({ tampered: true });
+    pushAlert({ key: 'helper', kind: 'warn', text: 'Panel musik mati: helper diubah', tab: 'music' });
+    return;
+  }
+  media = createMedia({ helperPath, onState, onFullscreen: (value) => (fullscreen = value) });
+}
+
+// ACL folder aplikasi: bila bisa ditulis grup luas (Users, Authenticated Users, Everyone, ...), beri peringatan
+// di notch. Aplikasi tetap berjalan.
+async function checkInstall() {
+  if (process.platform !== 'win32') return;
+  let dir = path.dirname(process.execPath);
+  if (testDataDir && process.env.NOTCH_TEST_INSTALL_DIR) dir = process.env.NOTCH_TEST_INSTALL_DIR; // hanya uji mode dev
+  const result = await integrity.checkInstallAcl(dir, path.basename(process.execPath));
+  security = { ...security, aclChecked: !result.error, aclWritable: result.writable, aclNames: result.names, installDir: dir };
+  if (result.writable) pushAlert({ key: 'acl', kind: 'warn', text: 'Folder aplikasi bisa diubah akun lain', tab: 'settings' });
+  send('security', security);
+}
+
 function registerIpc() {
   handle('init', () => ({
+    security,
     window: { ...windowState(), visible: win.isVisible(), bounds: win.getBounds(), workArea: screen.getPrimaryDisplay().workArea },
     prayer: prayerState(),
     settings: settingsView(),
@@ -656,13 +702,11 @@ if (app.isPackaged && debugRequested) {
         return shell.openExternal(url);
       }
     });
-    const helperPath = app.isPackaged
-      ? path.join(process.resourcesPath, 'MediaHelper.ps1')
-      : path.join(root, 'native', 'MediaHelper.ps1');
-    media = createMedia({ helperPath, onState: (state) => send('media', state), onFullscreen: (value) => (fullscreen = value) });
+    startMedia();
 
     registerIpc();
     createWindow();
+    checkInstall();
     createTray();
     watchCursor();
 

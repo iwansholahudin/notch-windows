@@ -2,7 +2,7 @@
 // Uji asap: jalankan aplikasi dengan folder data sementara, kendalikan lewat DevTools Protocol.
 // Selalu memakai mode dev (electron .). Build rilis hanya diuji menolak port debug:
 // node scripts/e2e.js [path\ke\Notch Windows.exe]
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -108,6 +108,10 @@ const check = (name, ok, detail = '') => {
     check('jadwal salat terhitung', prayer.times.includes('Subuh'), `${prayer.source}; ${prayer.times}`);
     check('latar Kaabah termuat', await page.run('new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); i.src = "../../assets/kaaba.webp"; })'));
     check('renderer terisolasi', await page.run('typeof require === "undefined" && typeof process === "undefined" && localStorage.length === 0'));
+    const sec0 = await page.run('window.notch.init().then((s) => ({ security: s.security, media: s.media }))');
+    const helperCopy = path.join(dataDir, 'media-helper.ps1');
+    check('Keutuhan: folder aplikasi (salinan Electron di folder sementara) tidak terbuka untuk akun lain; tidak ada peringatan', sec0.security.aclChecked && !sec0.security.aclWritable && !sec0.security.helperTampered && !(await page.run('document.getElementById("security-warn").hidden === false')), JSON.stringify(sec0.security));
+    check('Keutuhan: MediaHelper cocok dengan hash build, salinan terverifikasi yang dijalankan', !sec0.media.tampered && fs.existsSync(helperCopy) && fs.readFileSync(helperCopy).equals(fs.readFileSync(path.join(root, 'native', 'MediaHelper.ps1'))));
     check('halaman dimuat lewat app://', await page.run('location.href === "app://notch/src/renderer/index.html"'), await page.run('location.href'));
     check('perintah media tak dikenal ditolak', await page.run('window.notch.mediaCommand("stop").then(() => false, () => true)'));
 
@@ -185,7 +189,7 @@ const check = (name, ok, detail = '') => {
     await sleep(500);
     let a = await alertInfo();
     let box = await notchBox();
-    check('Notch: "2 email baru" tampil di pill yang membesar, dengan ikon email', a.alert === 'mail' && a.text === '2 email baru' && a.icon === 'mail' && a.h === 40 && a.fits && Math.abs(box.width - 270) <= 3 && Math.abs(box.height - 40) <= 3 && centered(box), JSON.stringify({ ...a, box }));
+    check('Notch: "2 email baru" tampil di pill yang membesar, dengan ikon email', a.alert === 'mail' && a.text === '2 email baru' && a.icon === 'mail' && a.h === 40 && a.fits && Math.abs(box.width - 300) <= 3 && Math.abs(box.height - 40) <= 3 && centered(box), JSON.stringify({ ...a, box }));
     check('Notch: lencana persisten menampilkan jumlah email baru', a.badge === '2', a.badge);
     check('Notch: pill yang membesar punya animasi geser (gerak normal)', a.anim === 'alert-in', a.anim);
     await page.shot('1b-notifikasi');
@@ -514,7 +518,7 @@ const check = (name, ok, detail = '') => {
     check('Adzan: volume 80% dan audio benar-benar berjalan', Math.abs(later.volume - 0.8) < 0.001 && later.at > played.at, 'at ' + played.at + ' -> ' + later.at);
     const fits = await page.run('(() => { const p = document.getElementById("pill"); const t = document.getElementById("pill-text"); const old = t.textContent; const res = ["Waktu Maghrib", "Maghrib 23:59:59", "Email OTP baru"].map((x) => { t.textContent = x; return p.scrollWidth <= p.clientWidth; }); t.textContent = old; return res; })()');
     check('Adzan: pill dengan tombol stop tetap muat (teks terpanjang)', fits.every(Boolean), JSON.stringify(fits));
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 120 }); // di luar pill (juga saat membesar jadi 270x40) dulu, supaya pointerenter benar-benar terjadi
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 120 }); // di luar pill (juga saat membesar jadi 300x40) dulu, supaya pointerenter benar-benar terjadi
     await sleep(100);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 80, y: 15 });
     await sleep(500);
@@ -686,6 +690,46 @@ const check = (name, ok, detail = '') => {
     const cleanup = spawn(exe, [root, '--uninstall-cleanup'], { env: testEnv(dataDir), stdio: 'ignore' });
     const code = await Promise.race([new Promise((r) => cleanup.on('exit', r)), sleep(20000).then(() => 'timeout')]);
     check('pembersihan uninstall menghapus gmail.dat, catatan tetap', had && code === 0 && !fs.existsSync(path.join(dataDir, 'gmail.dat')) && fs.existsSync(path.join(dataDir, 'notes.dat')), `exit ${code}`);
+
+    // ---------- Keutuhan instalasi: folder aplikasi terbuka untuk akun lain dan MediaHelper diubah ----------
+    const openDir = fs.mkdtempSync(path.join(os.tmpdir(), 'notch-terbuka-'));
+    fs.mkdirSync(path.join(openDir, 'resources'));
+    execFileSync(path.join(process.env.SystemRoot, 'System32', 'icacls.exe'), [openDir, '/grant', '*S-1-5-11:(OI)(CI)M']); // seperti D:\ bawaan
+    const badHelper = path.join(dataDir, 'helper-diubah.ps1');
+    fs.writeFileSync(badHelper, Buffer.concat([fs.readFileSync(path.join(root, 'native', 'MediaHelper.ps1')), Buffer.from('\n# diubah\n')]));
+    const goodCopy = fs.readFileSync(path.join(dataDir, 'media-helper.ps1'));
+    input({ cursor: { x: -10000, y: -10000 } });
+    child = spawn(exe, [`--remote-debugging-port=${PORT}`, '--mute-audio', root], { env: testEnv(dataDir, { NOTCH_TEST_INSTALL_DIR: openDir, NOTCH_TEST_HELPER: badHelper }), stdio: 'ignore' });
+    page = await connect();
+    let sec;
+    for (let i = 0; i < 40 && !(sec && sec.security.aclChecked); i++) {
+      await sleep(500);
+      sec = await page.run('window.notch.init().then((s) => ({ security: s.security, media: s.media, mode: s.window.mode }))');
+    }
+    check('Keutuhan: folder aplikasi yang bisa ditulis Authenticated Users terdeteksi saat startup, aplikasi tetap jalan', sec.security.aclWritable && sec.security.aclNames.includes('Authenticated Users') && sec.mode !== 'hidden', JSON.stringify(sec.security));
+    check('Keutuhan: MediaHelper yang diubah ditolak, panel musik nonaktif, salinan lama tidak ditimpa', sec.security.helperTampered && sec.media.tampered && sec.media.unavailable && fs.readFileSync(path.join(dataDir, 'media-helper.ps1')).equals(goodCopy), JSON.stringify(sec.media));
+    check('Keutuhan: perintah musik ditolak saat helper dimatikan', await page.run('window.notch.mediaCommand("toggle").then(() => false, () => true)'));
+    const seenTexts = new Set();
+    for (let i = 0; i < 60 && seenTexts.size < 2; i++) {
+      const info = await page.run('({ alert: document.body.dataset.alert || "", text: document.getElementById("pill-text").textContent.trim(), fits: document.getElementById("pill").scrollWidth <= document.getElementById("pill").clientWidth })');
+      if (info.alert === 'warn') seenTexts.add(info.text + (info.fits ? '' : ' [terpotong]'));
+      await sleep(250);
+    }
+    check('Keutuhan: kedua peringatan tampil di notch (antre), muat tanpa terpotong', seenTexts.has('Folder aplikasi bisa diubah akun lain') && seenTexts.has('Panel musik mati: helper diubah'), [...seenTexts].join(' | '));
+    await page.run('document.getElementById("pill").click()');
+    await sleep(700);
+    await page.run('showView("settings")');
+    await sleep(300);
+    const warn = await page.run('({ hidden: document.getElementById("security-warn").hidden, text: document.getElementById("security-warn").textContent, inside: document.getElementById("security-warn").getBoundingClientRect().right <= innerWidth })');
+    check('Keutuhan: Pengaturan menampilkan peringatan tetap (grup, folder, saran)', !warn.hidden && warn.text.includes('Folder aplikasi bisa diubah akun lain (Authenticated Users)') && warn.text.includes(openDir) && warn.text.includes('MediaHelper.ps1') && warn.inside, warn.text);
+    await page.run('showView("music")');
+    await sleep(300);
+    check('Keutuhan: panel musik menjelaskan kenapa dimatikan', /^Dimatikan: berkas helper musik/.test(await page.run('document.getElementById("track-artist").textContent')));
+    await page.shot('8-keutuhan');
+    page.close();
+    child.kill();
+    await sleep(2000);
+    fs.rmSync(openDir, { recursive: true, force: true });
   } catch (e) {
     check('uji berjalan', false, e.message);
   } finally {
@@ -740,6 +784,7 @@ const check = (name, ok, detail = '') => {
     const wire = await getCurrentFuseWire(release);
     // 48 = '0' (Disabled), 49 = '1' (Enabled)
     check('fuse GrantFileProtocolExtraPrivileges di exe rilis: Disabled', wire[FuseV1Options.GrantFileProtocolExtraPrivileges] === 48, String(wire[FuseV1Options.GrantFileProtocolExtraPrivileges]));
+    check('fuse EnableEmbeddedAsarIntegrityValidation dan OnlyLoadAppFromAsar di exe rilis: Enabled', wire[FuseV1Options.EnableEmbeddedAsarIntegrityValidation] === 49 && wire[FuseV1Options.OnlyLoadAppFromAsar] === 49);
     // Tanpa NOTCH_DATA_DIR maupun dengan, build rilis harus keluar tanpa membuka port.
     for (const env of [process.env, { ...process.env, NOTCH_DATA_DIR: os.tmpdir() }]) {
       const app = spawn(release, [`--remote-debugging-port=${PORT + 1}`], { env, stdio: 'ignore' });

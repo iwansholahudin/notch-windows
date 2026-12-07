@@ -768,3 +768,28 @@ Build `c58f022` terpasang (upgrade Nadin) di `D:\OpenBot\Notch\Notch Windows` (p
 - Tampilan pemberitahuan dan klik ke tab secara visual (mengandalkan QA Nadin).
 - Riwayat notifikasi Windows (Action Center) untuk app id ini.
 - Advisori Electron 45.x dan uninstall (Raffi).
+
+## Review ulang N14–N17 (commit 36096ad)
+
+Commit `36096ad` di `main` (belum di-push). Installer `dist\NotchWindows-Setup-1.0.0.exe` SHA256 `4350409e…1d81063aad71e8b` (cocok). `dist\win-unpacked\resources\app.asar` (`2059db54…`) diekstrak ke folder sementara (sudah dihapus): semua berkas `src/` dan `assets/` yang di-track **identik** dengan commit. `MediaHelper.ps1` build = `native/`, dan `helperHash.json` cocok. Fuse: `EnableEmbeddedAsarIntegrityValidation` dan `OnlyLoadAppFromAsar` Enabled; `RunAsNode`, `NODE_OPTIONS`, inspect CLI, dan `GrantFileProtocolExtraPrivileges` Disabled. `npm test` **104/104** lulus. Review hanya-baca; build ini tidak dipasang (aplikasi terpasang saat review masih build `c58f022`, `aea93bc0…`, di `%LOCALAPPDATA%\Programs`).
+
+**Keputusan: LAYAK** untuk lanjut QA (tidak ada temuan sedang/tinggi terbuka).
+
+| Temuan | Status | Bukti |
+|--------|--------|-------|
+| **N14** `gmail.modify` bisa mengirim/memindahkan ke Sampah | **Tertutup** (residu rendah) | Login bawaan hanya `gmail.readonly` (`gmail.js` `SCOPE = READONLY_SCOPE`). `gmail.modify` hanya diminta lewat `gmail:enableMarkRead` (incremental auth, `include_granted_scopes=true`). Persetujuan parsial: scope dicatat dari respons Google; tanpa `gmail.modify` fitur tetap mati, dan tanpa izin baca token baru tidak disimpan. Fitur aktif hanya bila `gmailMarkRead === true` **dan** token memuat `gmail.modify` (`markReadState`); `settings:save` tidak bisa menyalakannya. `markRead` dengan token readonly ditolak (`code: 'scope'`, diuji). Endpoint tulis tetap hanya `batchModify` + `removeLabelIds: ["UNREAD"]`. Teks UI (`index.html:188`), komentar `gmail.js`, dan `SECURITY-REQUIREMENTS.md` OAUTH-4/8 kini jujur menyebut kirim email dan Sampah. **Residu (rendah):** mematikan fitur tidak mencabut `gmail.modify` di Google (sudah dijelaskan di UI; pencabutan lewat Keluar → Hubungkan lagi). Saran opsional: tombol "Cabut izin" = revoke + login ulang readonly. |
+| **N15** ReDoS `stripHtml` | **Tertutup** | HTML dipotong 50 KB, blok style/script/head/komentar dibuang dengan `indexOf`, dan pola tag memakai `[^<>]`. Uji ulang 200 KB adversarial (`<`, `<b`, `<style`, `<styles`, `<!--`, campuran, `<br`, `&#`, atribut tak tertutup): **0–3 ms** (sebelumnya 9,6–39 detik). `extractText` dengan 50 bagian HTML × 200 KB: 41 ms. `REFERENCE_BEFORE` kini hanya memeriksa 40 karakter sebelum angka; regex-nya ber-anchor `$`, jadi hasil penyamaran tidak berubah (diuji). |
+| **N16** `icacls /reset /T` pada folder pilihan | **Tertutup** | `harden-acl.ps1` keluar dengan kode 11 bila nama folder terakhir bukan persis `Notch Windows`; installer menampilkan peringatan khusus kode 11. Pemeriksaan ACL saat runtime (`integrity.js`) tetap memberi peringatan di notch. |
+| **N17** Gmail selalu `/u/0` | **Tertutup** | `mailUrl()` memakai `https://mail.google.com/mail/u/?authuser=<alamat>` dari `users.getProfile` (boleh dengan readonly). Alamat divalidasi regex, hanya disimpan di memori, dan di-`encodeURIComponent`. Tanpa alamat, jatuh ke `/u/0`. Tetap lewat `browser.open` → `safeUrl`. |
+| **Hook uji** (`testhooks.js`) | **Tertutup** | Hook `google`, `browserLog`, `helper`, dan `installDir` mati bila `fromAsar`, tanpa folder uji, atau bila folder uji = `%APPDATA%\NotchWindows` (diuji). `fakeGoogleUrl` hanya menerima `http://127.0.0.1:<1-65535>` tanpa path (8 variasi uji: path, subdomain `127.0.0.1.evil`, https, localhost, port 0/70000, newline → ditolak). |
+| **Residu `test-input.json`** di salinan paket (`electron.exe` + `NOTCH_DATA_DIR`) | **Diterima (rendah)** | Hanya aktif bila exe disalin dan diganti nama sehingga `app.isPackaged` false. Itu butuh proses dengan hak user yang sama, yang sudah bisa membaca DPAPI dan juga sudah bisa membuka port debug di salinan itu (residu lama review 22:51). Hook ini hanya mengatur kursor, jam, layar penuh, pemberitahuan konstan, dan pilihan berkas adzan (tetap lewat validasi `.mp3`/magic bytes), serta tidak mengirim data keluar. Saran perbaikan nanti (tidak memblokir): beri `testInput()` guard yang sama terhadap folder data asli seperti `testhooks.js`. |
+
+**Lain-lain:** tabel kebocoran OTP di pop-up (`gmail.read`, Gmail tiruan) — 13/13 kasus tersamarkan, termasuk 8 digit mirip tanggal, `G-XXXXXX`, PIN, kode di pengirim, kode berspasi, `<b>`, entitas `&#55;`, kode dipecah `<span>`, kode setelah 50 KB sampah, `<style>` tak tertutup, dan referensi lebih dari 40 karakter sebelum kode. Pindai secret dan path pribadi `36096ad`: hanya path contoh `C:\Users\x` di tes; tidak ada `.png`, `.mp3`, `.dat`, atau `.env` di commit. `design/` (`kaaba-bright-bg.png`, preview) masih di luar commit.
+
+### Belum bisa dicek statis
+
+- Layar persetujuan Google sungguhan: incremental auth, persetujuan parsial, dan scope yang benar-benar diberikan.
+- Chrome sungguhan dengan beberapa akun (`authuser=`), dan perlakuan argumen `--`.
+- `harden-acl.ps1` di installer terpasang (kode 0/10/11) dan fuse integritas asar saat runtime.
+- UI pop-up dan teks izin (QA Nadin).
+- Isi installer (tidak ada 7z), advisori Electron 45, dan uninstall (Raffi).

@@ -421,14 +421,30 @@ const check = (name, ok, detail = '') => {
     const rest = { x, y: area.y + 14 };
     let opened = 0;
     let kept = 0;
+    const latencies = [];
+    const misses = [];
     const rounds = 20;
     await page.run('showView("notes")');
     for (let i = 0; i < rounds; i++) {
       move(away);
       await sleep(250);
+      // Penyebab flake yang ditemukan: pemberitahuan yang antre (mis. peringatan) sedang tampil di pill. Selagi tampil,
+      // kursor menahannya (bukan membuka panel) dan setelah selesai panel menunggu kursor keluar dulu. Itu perilaku
+      // yang disengaja, jadi uji ini menunggu pill kosong (tanpa pemberitahuan, mode pill) sebelum kursor datang.
+      for (let w = 0; w < 400 && !(await page.run('document.body.dataset.mode === "pill" && !document.body.dataset.alert')); w++) await sleep(50);
       move(rest);
-      await sleep(550);
-      if ((await state()).mode === 'open') opened++;
+      // Tunggu kondisi (panel terbuka), bukan jeda tetap: pada mesin sibuk, polling kursor dan tampilan jendela bisa
+      // melambat. Batas 3 detik; yang diuji tetap "selalu terbuka", dan waktu terbukanya dicatat.
+      const t0 = Date.now();
+      let mode = (await state()).mode;
+      while (mode !== 'open' && Date.now() - t0 < 3000) {
+        await sleep(25);
+        mode = (await state()).mode;
+      }
+      if (mode === 'open') opened++;
+      else misses.push(`putaran ${i + 1}: mode=${mode}, pemberitahuan=${await page.run('document.body.dataset.alert || "tidak ada"')}`);
+      latencies.push(Date.now() - t0);
+      await sleep(Math.max(0, 550 - (Date.now() - t0))); // sisa jeda lama supaya langkah berikutnya sama seperti dulu
       const b = await origin();
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rest.x - b.x, y: rest.y - b.y });
       await sleep(250);
@@ -436,7 +452,7 @@ const check = (name, ok, detail = '') => {
       move(away);
       await sleep(650);
     }
-    check(`${rounds}x buka dengan kursor di atas ikon: selalu terbuka`, opened === rounds, `${opened}/${rounds}`);
+    check(`${rounds}x buka dengan kursor di atas ikon: selalu terbuka`, opened === rounds, `${opened}/${rounds}; waktu buka maks ${Math.max(...latencies)} ms, rata-rata ${Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)} ms${misses.length ? `; gagal: ${misses.join(' | ')}` : ''}`);
     check(`${rounds}x buka dengan event sintetis tepat saat muncul: tab terakhir tetap`, kept === rounds, `${kept}/${rounds}`);
 
     move(rest);

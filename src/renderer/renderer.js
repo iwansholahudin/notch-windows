@@ -469,6 +469,7 @@ let readerSeq = 0;
 
 function fillReader(m) {
   $('reader-subject').textContent = m.subject;
+  $('reader-subject').title = m.subject;
   $('reader-from').textContent = m.from;
   $('reader-time').textContent = m.time ? new Date(m.time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '';
   $('reader-body').textContent = m.body;
@@ -480,6 +481,7 @@ function fillReader(m) {
 function clearReader() {
   for (const id of ['reader-subject', 'reader-from', 'reader-time', 'reader-body', 'reader-status']) $(id).textContent = '';
   $('reader-reveal').hidden = true;
+  $('reader-subject').removeAttribute('title');
 }
 
 async function openMail(id, reveal = false) {

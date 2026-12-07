@@ -63,3 +63,19 @@ test('hook uji: main.js hanya membaca NOTCH_TEST_* lewat testhooks.js', () => {
   assert.doesNotMatch(main, /process\.env\.NOTCH_TEST_/);
   assert.match(main, /const hooks = testHooks\(\{ fromAsar, testDataDir,/);
 });
+
+// Bug QA #4 dan #5 (pop-up email). Perilaku nyata diuji di scripts/e2e-mail.js; ini penjaga kode.
+test('bug #4: menutup pop-up memberi tenggang supaya ✕ tidak menciutkan panel', () => {
+  const main = fs.readFileSync(path.join(root, 'src', 'main', 'main.js'), 'utf8');
+  assert.match(main, /READER_GRACE_MS = [1-9]\d{3}/);
+  assert.match(main, /Date\.now\(\) < readerGraceUntil/);
+  assert.match(main, /if \(wasOpen && !reader\) readerGraceUntil/);
+});
+
+test('bug #5: subjek pop-up tidak dipotong tanpa tanda (membungkus, bisa digulir, ada tooltip)', () => {
+  const css = fs.readFileSync(path.join(root, 'src', 'renderer', 'style.css'), 'utf8');
+  const rule = /#reader-subject \{([^}]*)\}/.exec(css)[1];
+  assert.doesNotMatch(rule, /overflow: hidden/);
+  assert.match(rule, /overflow-y: auto/);
+  assert.match(fs.readFileSync(path.join(root, 'src', 'renderer', 'renderer.js'), 'utf8'), /reader-subject'\)\.title = m\.subject/);
+});

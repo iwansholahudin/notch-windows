@@ -89,6 +89,13 @@ async function runMailChecks({ exe, args = [], port, check, label = '', shots, m
       parts: [{ mimeType: 'text/plain', data: `Isi contoh ${n}.` }]
     });
   }
+  // Email sudah dibaca dengan subjek sangat panjang (bug #5): tidak ikut daftar belum dibaca.
+  const LONG_SUBJECT = 'Lowongan kerja: Senior Software Engineer (Backend, Node.js dan Electron) untuk tim produk Windows, penempatan Jakarta, gaji kompetitif, lamar sebelum akhir bulan ini ya';
+  google.state.messages.push({
+    id: 'm-long', labelIds: ['INBOX'], internalDate: String(Date.now() - 300000), snippet: 'Lowongan',
+    headers: { From: 'HRD <hrd@contoh.test>', Subject: LONG_SUBJECT },
+    parts: [{ mimeType: 'text/plain', data: 'Isi lowongan.' }]
+  });
   const logLines = () => (fs.existsSync(browserLog) ? fs.readFileSync(browserLog, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)) : []);
   const posts = (pathEnd) => google.state.calls.filter((c) => c.method === 'POST' && c.path.endsWith(pathEnd));
   const marked = () => posts('/messages/batchModify').flatMap((c) => JSON.parse(c.body).ids);
@@ -235,6 +242,38 @@ async function runMailChecks({ exe, args = [], port, check, label = '', shots, m
     const closed = await page.run('({ hidden: document.getElementById("mail-reader").hidden, body: document.getElementById("reader-body").textContent, size: innerWidth + "x" + innerHeight })');
     check(tag('Pop-up ditutup: isi dibersihkan, panel kembali 300x225'), closed.hidden && closed.body === '' && near(closed.size, 300, 225), JSON.stringify(closed));
     check(tag('Hanya baca: prepareMarkAll ditolak'), await page.run('window.notch.gmail.prepareMarkAll().then(() => false, (e) => /Nyalakan/.test(e.message))'));
+
+    // ---------- Subjek panjang (bug #5) dan tombol ✕ (bug #4) ----------
+    const box = (await page.run('window.notch.init().then((s) => s.window.bounds)'));
+    const cursorAt = (p) => fs.writeFileSync(path.join(data, 'test-input.json'), JSON.stringify({ cursor: p }));
+    const modeNow = () => page.run('document.body.dataset.mode');
+    cursorAt({ x: box.x + 150, y: box.y + 100 }); // di dalam panel, tidak disematkan
+    await page.run('window.notch.pin(false)');
+    await sleep(1000);
+    check(tag('Panel tidak disematkan tetap terbuka selagi kursor di dalamnya'), (await modeNow()) === 'open');
+    await page.run('openMail("m-long")');
+    const longSubject = await until(() => page.run(`(() => { const s = document.getElementById('reader-subject'); if (!s.textContent) return null; const cs = getComputedStyle(s); const r = s.getBoundingClientRect();
+      return { text: s.textContent, title: s.title, overflowY: cs.overflowY, scroll: s.scrollHeight, client: s.clientHeight, bottom: r.bottom, body: document.getElementById('reader-body').getBoundingClientRect().top, size: innerWidth + 'x' + innerHeight }; })()`), 8000);
+    const cut = !longSubject || (longSubject.scroll > longSubject.client + 1 && !/auto|scroll/.test(longSubject.overflowY));
+    check(tag('Subjek panjang di pop-up: tidak ada teks terpotong (membungkus penuh, bila lebih dari 4 baris bisa digulir)'), Boolean(longSubject) && longSubject.text === LONG_SUBJECT && !cut && longSubject.bottom <= longSubject.body + 1, longSubject ? JSON.stringify({ lines: Math.round(longSubject.scroll / 15), scroll: longSubject.scroll, client: longSubject.client, overflowY: longSubject.overflowY }) : 'tidak terbuka');
+    check(tag('Subjek panjang: tooltip memuat subjek lengkap'), Boolean(longSubject) && longSubject.title === LONG_SUBJECT);
+    if (shots) await page.shot(path.join(shots, 'subjek-panjang.png'));
+    const rb = await page.run('window.notch.init().then((s) => s.window.bounds)');
+    cursorAt({ x: rb.x + rb.width - 14, y: rb.y + 12 }); // di atas ✕, di luar lebar panel biasa (300)
+    await sleep(500);
+    check(tag('Pop-up terbuka melebar dan kursor di ✕ masih di dalam jendela'), near(`${rb.width}x${rb.height}`, 380, 330) && (await modeNow()) === 'open', JSON.stringify(rb));
+    await page.run('document.getElementById("reader-close").click()');
+    await sleep(1200); // dulu: jendela menciut, kursor di luar, panel menciut ke pill dalam ±0,5 dtk
+    check(tag('✕ menutup pop-up tetapi panel tetap terbuka (kursor di bekas ✕)'), (await page.run('document.getElementById("mail-reader").hidden')) && (await modeNow()) === 'open');
+    const shrunk = await page.run('window.notch.init().then((s) => s.window.bounds)');
+    check(tag('Setelah ✕, jendela kembali 300x225'), near(`${shrunk.width}x${shrunk.height}`, 300, 225), JSON.stringify(shrunk));
+    const closedLater = await until(async () => ((await modeNow()) === 'pill' ? true : null), 6000, 100);
+    check(tag('Tenggang ✕ berakhir: kursor tetap di luar panel, panel menciut seperti biasa'), closedLater === true);
+    cursorAt({ x: -10000, y: -10000 });
+    await page.run('document.getElementById("pill").click()');
+    await sleep(800);
+    await page.run('showView("settings")');
+    await sleep(300);
 
     // ---------- Opt-in "Tandai dibaca": teks jujur, persetujuan parsial, lalu disetujui ----------
     await page.run('showView("settings")');

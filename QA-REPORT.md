@@ -422,3 +422,80 @@ Installer: `dist\NotchWindows-Setup-1.0.0.exe`, SHA256 `c85f7574d4ebd1423d9bd684
 
 ### Keputusan
 - **Layak rilis.** Tidak ada toast/Action Center, pemberitahuan hanya di notch dan berantrean, hover menahan, fullscreen menahan lalu menampilkan, status adzan ter-reset, dan tidak ada regresi pada pill, klik tembus, hover tab, catatan, Gmail, dan adzan. Catatan: perilaku pemberitahuan email/OTP asli baru terbukti lewat e2e.
+
+## Gerbang QA final (commit 36096ad, installer SHA256 4350409EC59C1B539B1F511086E3054D89CDE5338739363D24A81063AAD71E8B)
+
+Diuji 7 Des 2026 10:39–11:15 WIB. Satu layar 1920×1200, skala 125%. Input asli: kursor, klik, dan roda lewat `SendInput` (skrip DPI-aware `scripts\mouse.ps1` di folder agen QA), serta tombol Esc lewat `keybd_event`. Isi email asli tidak disalin ke laporan ini.
+
+### Pemasangan dan data
+- Hash installer cocok. Dipasang sebagai upgrade senyap (`/S`, tanpa uninstall) ke `%LOCALAPPDATA%\Programs\Notch Windows`, dengan exit 0. `app.asar` dan exe terpasang identik (SHA256) dengan `dist\win-unpacked`.
+- `%APPDATA%\NotchWindows` dicadangkan dulu. Sesudah upgrade, `gmail.dat`, `notes.dat`, dan `settings.dat` identik dengan cadangan. Saat aplikasi pertama kali jalan, `settings.dat` dan `gmail.dat` ditulis ulang (bawaan baru `gmailMarkRead:false` dan `gmailMarkOnOpen:true`, serta token akses). Setelan yang terlihat tetap sama: Maghrib **tidak** tercentang, empat waktu lain tercentang, ihtiyat, pemberitahuan, dan autostart menyala, "Diam saat layar penuh" mati, dan volume 80%. `notes.dat` tidak berubah sampai akhir uji.
+- Autostart: kunci Run `id.notchwindows.app` menunjuk exe terpasang dan kotak centangnya menyala.
+- ACL dan helper: tidak ada peringatan `#security-warn`. ACL folder instalasi: SYSTEM/Administrators/pengguna penuh, CodexSandboxUsers baca-jalankan (warisan).
+
+### Tes otomatis
+| Perintah | Hasil |
+|---|---|
+| `npm test` | 104/104 |
+| `npm run e2e` (dev) ×4 | Run 1: 180/181. GAGAL "20x buka dengan kursor di atas ikon: selalu terbuka (10/20)". Run 2–4: 181/181. Lihat "Flake e2e" di bawah. |
+| `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` | 185/185 |
+| `npm run e2e:packaged` | 45/45 |
+| `npm run e2e:media` | 15/15 |
+| `npm audit --omit=dev` | 0 temuan |
+
+### Hasil per butir (aplikasi terpasang, input asli)
+| # | Butir | Hasil | Bukti |
+|---|---|---|---|
+| 1a | Bagian yang sudah lewat hijau stabilo #B6FF3B dan berpendar | LULUS | Piksel layar: 145–154 piksel tepat #B6FF3B (toleransi ±6) dan halo hijau di sekitar garis (pembesaran 5×). |
+| 1b | Garis tergambar dari kiri sekitar 0,6 detik saat panel dibuka | LULUS | Hover asli lalu rekam layar tiap ~16 ms. Ujung garis bergerak 46% → 100% dalam ~185 ms setelah panel terlihat dan berhenti ±480 ms setelah hover. Kurva ease-out 600 ms membuat sekitar setengah garis sudah tergambar selama panel meluncur turun (180 ms), jadi gerakan yang terlihat ±0,2–0,3 detik. Ini sesuai kode, tetapi terasa lebih cepat dari "0,6 detik". |
+| 1c | Penanda salat berikutnya (Dzuhur) berdenyut | LULUS (halus) | Halo berubah dengan periode ±3,6 dtk (1,8 dtk × 2, alternate). Selisih kanal hijau maksimum 33/255 di tepi halo. Denyutnya terlihat tetapi pelan. |
+| 1d | Latar Ka'bah lebih terang dan Ka'bah jelas | LULUS | Tangkapan panel: Ka'bah, kiswah emas, dan menara jelas, dengan scrim gelap di bawah label. |
+| 1e | Teks tetap terbaca | LULUS | Hitung mundur, "menuju Dzuhur", nama dan jam salat, serta "Jakarta · Kemenag RI" terbaca. Kontras ≥ 4.5:1 juga diperiksa oleh e2e:packaged. |
+| 1f | Reduced-motion mematikan animasi | LULUS | "Efek animasi" Windows dimatikan sementara (SPI_SETCLIENTAREAANIMATION) lalu **dikembalikan menyala**. Panel muncul tanpa luncur dan garis langsung penuh di frame pertama. Halo penanda konstan (45/45 sampel sama). Setelah dipulihkan, reveal beranimasi lagi. |
+| 2 | Link dari notch terbuka di Chrome, "Buka Gmail" dengan authuser | LULUS | Klik asli "Buka Gmail": `chrome.exe` dijalankan sebagai proses anak Notch. Riwayat Chrome mencatat `https://mail.google.com/mail/u/?authuser=<akun terhubung>#inbox` (transition 6, dibuka dari luar), lalu dialihkan ke `/u/0/`. Judul tab Chrome "Inbox (77)" sama dengan jumlah di notch. "Buka di Gmail" di pop-up tidak diklik supaya email tidak ikut ditandai dibaca oleh Gmail web. Login OAuth di Chrome tidak diuji (tidak menghubungkan ulang). |
+| 3a | Klik subjek email membuka pop-up teks | LULUS | Pop-up berisi teks polos. Email HTML tampil sebagai teks dengan URL mentah dan tanpa tautan aktif. Jendela membesar ke 475×413. |
+| 3b | OTP tersamar dan baru terlihat lewat "Tampilkan kode" | LULUS | Email OTP: kode tampil "••••" sampai "Tampilkan kode" diklik. "Sembunyikan kode" menyamarkannya lagi. Email non-OTP tidak punya tombol ini. |
+| 3c | Pop-up bisa ditutup | LULUS, dengan bug #4 | Esc (asli): pop-up tertutup dan panel tetap terbuka (2/2). Tombol ✕: pop-up tertutup, tetapi seluruh panel ikut menciut (bug #4). |
+| 4a | "Tandai semua dibaca" mati secara bawaan | LULUS | Tombol tidak ada di tab Gmail. Kotak "Tandai dibaca (butuh izin tambahan)" tidak tercentang. |
+| 4b | Tidak menulis apa pun | LULUS | Tombolnya tidak ada sehingga tidak bisa diklik. Setelah 2 email dibuka di pop-up, jumlah belum dibaca tetap 77 di notch dan di Gmail web. e2e menguji bahwa `prepareMarkAll` ditolak saat fitur mati. |
+| 4c | Teks opt-in jujur | LULUS | Teks di ⚙ › Gmail menyebut izin **gmail.modify**, "mengirim email" dan "memindahkan email ke Sampah", "Bawaan: hanya baca", dan bahwa mematikan fitur tidak mencabut izin (cabut lewat Keluar dari Gmail, yang memanggil endpoint revoke Google). Opt-in **tidak** dicentang dan akun **tidak** dihubungkan ulang. |
+| 5a | Notifikasi hanya di notch | LULUS | `wpndatabase.db` (salinan sementara, sudah dihapus): toast `id.notchwindows.app` terakhir 07-12 06:00 (build lama). Tidak ada sejak upgrade 10:55. Pemberitahuan notch sendiri diuji e2e (tidak ada waktu salat nyata selama uji). |
+| 5b | Adzan berhenti dengan Esc | LULUS | Peak meter Core Audio: berbunyi (peak 0,2–0,5), Esc asli, lalu 0 dalam ≤0,3 dtk. Lulus 4/4. Teks "Memutar 10 detik…" hilang. Pada percobaan pertama, pengukur di job latar tidak melihat sesi audio sama sekali. Kemungkinan besar ini masalah alat ukur, karena 4 percobaan berikutnya dengan pengukur di depan selalu terukur. |
+| 5c | Gmail tetap terhubung dengan jumlah belum dibaca | LULUS | 77 belum dibaca dan 3 OTP, tanpa login ulang. |
+| 5d | Catatan utuh | LULUS | `notes.dat` identik dengan cadangan. Daftar catatan tampil. |
+| 5e | Autostart aktif | LULUS | Kunci Run ada dan kotak centang menyala. Restart Windows tidak diuji. |
+| 5f | Panel musik jalan | LULUS | Tab Musik tampil normal ("Tidak ada lagu"). Media yang sedang diputar diuji oleh e2e:media 15/15, bukan dengan pemutar asli. |
+| 5g | Tidak ada peringatan ACL/helper | LULUS | `#security-warn` tersembunyi. |
+| 5h | Regresi pill | LULUS | Hover membuka 20/20 (kursor asli, panel terbuka ≤550 ms). Lintasan cepat 0/10 membuka panel. Hit-test: sudut bawah jendela pill tembus ke aplikasi di bawahnya, tengah pill milik Notch. |
+| 6 | Tidak ada teks terpotong atau konflik tampilan | GAGAL kecil | Bug #5: subjek panjang di pop-up terpotong tanpa elipsis. Bug #4: ✕ menciutkan panel. Baris daftar email memakai elipsis "…", yang memang disengaja. Tab Salat, Catatan, Musik, Pengaturan, dan Gmail lainnya tidak terpotong. |
+
+### Bug baru
+#### Bug #4 — Klik ✕ pada pop-up email menciutkan seluruh panel (rendah)
+- Langkah: panel tidak disematkan → tab Gmail → klik subjek email (jendela membesar ke 475 px, x=723) → klik ✕ di pojok kanan atas pop-up (layar ±1170,60).
+- Hasil: pop-up tertutup, jendela kembali ke 375 px (x=773..1148), sehingga kursor berada di luar panel. Panel menciut ke pill ±0,5 dtk kemudian. Pengguna harus membuka panel lagi untuk kembali ke daftar email.
+- Harapan: pop-up tertutup dan panel tetap terbuka di daftar email, seperti saat ditutup dengan Esc.
+- Frekuensi: 2/2. Tidak terjadi bila panel disematkan atau pop-up ditutup dengan Esc.
+- Saran: tahan hover-out sebentar setelah ukuran jendela berubah karena pop-up ditutup, atau letakkan ✕ di dalam area panel normal.
+
+#### Bug #5 — Subjek email panjang terpotong tanpa elipsis di pop-up (rendah)
+- Langkah: buka email dengan subjek lebih dari 2 baris (contoh: lowongan kerja dengan subjek ±100 karakter).
+- Hasil: `#reader-subject` dibatasi `max-height: 30px; overflow: hidden`. Baris ke-3 hilang tanpa "…" dan tanpa tooltip, sehingga kata terakhir subjek tidak terlihat.
+- Harapan: subjek lengkap terlihat (bisa digulir atau tampil sebagai tooltip), atau setidaknya diberi elipsis.
+- Frekuensi: 1/1 email yang subjeknya lebih dari 2 baris.
+
+### Flake e2e (bukan bug aplikasi terpasang)
+- "20x buka dengan kursor di atas ikon: selalu terbuka" gagal 10/20 pada 1 dari 4 run dev (run 1), sedangkan run 2–4 dan run exe rilis lulus 20/20. Uji ini memakai jeda tetap 550 ms setelah kursor tiruan dipindah. Dengan kursor asli di aplikasi terpasang hasilnya 20/20. Kemungkinan besar ini masalah waktu di skrip uji saat mesin sibuk, bukan bug aplikasi. Developer sebaiknya mengganti jeda tetap dengan menunggu kondisi.
+
+### Catatan lain (bukan bug)
+- Kotak "Tandai email dibaca saat dibuka di notch" tampil **tercentang tetapi nonaktif** saat fitur mati. Ini benar secara teknis, tetapi bisa membuat pengguna mengira email akan ditandai.
+- Panel sempat ditemukan dalam keadaan tersemat dan bergulir sendiri sekali (11:06), tanpa ada klik pin dari skrip. Kejadian ini tidak bisa diulang (0/3 dengan urutan yang sama: Pengaturan → Tes adzan → Esc → klik Catatan). Kemungkinan besar ada input pengguna di komputer pada saat itu. Pin sudah dilepas lagi.
+
+### Tidak bisa diuji / tidak diuji
+- Login OAuth dan opt-in gmail.modify di Google asli (dilarang: tidak menghubungkan ulang dan tidak mencentang opt-in). Hanya diuji e2e dengan Google tiruan.
+- Pemberitahuan notch nyata (email baru, OTP, waktu salat) di aplikasi terpasang selama jendela uji. Hanya diuji e2e.
+- DPI 100% dan 150%, multi-monitor, taskbar di atas, restart Windows untuk autostart.
+- "Buka di Gmail" dari pop-up (sengaja tidak diklik, lihat butir 2).
+
+### Keputusan
+- **LAYAK RILIS.** Semua butir yang diminta lulus dengan input asli. Tidak ada bug tingkat sedang atau tinggi. Data, token Gmail, dan setelan pengguna utuh.
+- Dua bug rendah (#4 dan #5) melanggar sebagian butir 6 ("tidak ada teks terpotong / konflik tampilan"). Keduanya tidak menyangkut data, keamanan, atau fungsi inti, dan masing-masing ada jalan keluarnya (Esc; tooltip daftar email menampilkan subjek lengkap). Bila pengguna menuntut butir 6 terpenuhi sepenuhnya, perbaiki #5 (dan sebaiknya #4) dulu, lalu jalankan regresi terarah singkat.

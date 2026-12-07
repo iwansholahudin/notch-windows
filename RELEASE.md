@@ -2,12 +2,13 @@
 
 Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build kandidat: pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 (7 Des 2026), menunggu QA
+## Build kandidat: pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5 (7 Des 2026), menunggu uji final
 
 | | |
 |---|---|
-| File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 10:18, 123.183.606 byte) |
-| SHA256 | `4350409ec59c1b539b1f511086e3054d89cde5338739363d24a81063aad71e8b` |
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 12:12, 123.183.958 byte) |
+| SHA256 | `9bf7a1e8031f0fd0eec483d86c83ad2999d451d2d8b697fc9fe7238e19bb0c45` |
+| Build 36096ad (lolos QA dengan 2 bug rendah) | `dist\arsip-kandidat-1018\` (SHA256 `4350409e…ad71e8b`) |
 | Kandidat sebelum perbaikan review | `dist\arsip-kandidat-0820\` (SHA256 `e666dace…6e315f5`, tidak dirilis) |
 | Build N13 (`dd8624c`) | `dist\arsip-n13-0813\` (SHA256 `59b713b2…dada165`) |
 
@@ -21,6 +22,9 @@ Perubahan:
 - Tautan keluar dibuka di Google Chrome bila terpasang, selain itu di browser bawaan. Tautan Gmail memakai akun yang terhubung (`authuser=<alamat>`, N17).
 - N15: pengurai HTML email linear (potong 50 KB, blok style/script/head/komentar dibuang dengan `indexOf`, pola tag `[^<>]`). Pola 200 KB yang dulu memakan 9–39 detik kini < 100 ms.
 - N16: `harden-acl.ps1` hanya mengubah ACL (termasuk `icacls /reset /T`) bila nama folder instalasi persis "Notch Windows". Folder lain dilewati (kode 11) dan installer menampilkan peringatan.
+- Bug QA #4: ✕ di pop-up email tidak lagi menciutkan panel. Setelah pop-up ditutup, panel ditahan terbuka 2,5 detik (jendela kembali 300 px sehingga kursor yang tadi di ✕ ada di luar panel); bila kursor tetap di luar, panel menciut seperti biasa.
+- Bug QA #5: subjek panjang di pop-up membungkus penuh (maks 4 baris, lebih dari itu bisa digulir) dan tooltip memuat subjek lengkap; tidak ada lagi teks terpotong.
+- Tes e2e "20x buka dengan kursor di atas ikon" dibuat deterministik: menunggu kondisi (panel terbuka, batas 3 dtk) dan menunggu pill kosong sebelum kursor datang, bukan jeda tetap 550 ms. Penyebab flake yang ditemukan: pemberitahuan yang sedang tampil di pill menahan hover dan, setelah selesai, panel menunggu kursor keluar dulu (perilaku yang disengaja). Satu kegagalan (19/20, satu putaran tidak terbuka dalam 3 dtk) terjadi pada versi tes lama sebelum perbaikan, jadi penyebabnya tidak dibuktikan langsung; dengan tes baru 6 run dev berturut-turut lulus 20/20 (waktu buka maks 284 ms).
 - Hook uji (`NOTCH_TEST_GOOGLE`, `NOTCH_TEST_BROWSER_LOG`, `NOTCH_TEST_HELPER`, `NOTCH_TEST_INSTALL_DIR`) lewat `src/main/testhooks.js`: mati bila dimuat dari `app.asar`, tanpa folder uji, atau bila folder uji = `%APPDATA%\NotchWindows`. Google tiruan hanya `http://127.0.0.1:<port>`.
 
 ### Izin Gmail dan keadaan galat
@@ -44,11 +48,11 @@ Perubahan:
 
 | Uji | Hasil |
 |---|---|
-| `npm test` (unit: `gmail-modify`, `review-fixes` (N15, hook), `browser`, `integrity` (N16), dan lainnya) | 104/104 lulus |
-| `npm run e2e` (mode dev; `scripts/e2e-mail.js`: Google tiruan, login hanya baca, opt-in parsial dan disetujui, pop-up, OTP, Tandai semua, matikan/keluar, Chrome, authuser, URL, garis salat, kontras) | 181/181 lulus |
+| `npm test` (unit: `gmail-modify`, `review-fixes` (N15, hook), `browser`, `integrity` (N16), dan lainnya) | 106/106 lulus |
+| `npm run e2e` (mode dev; `scripts/e2e-mail.js`: Google tiruan, login hanya baca, opt-in parsial dan disetujui, pop-up, OTP, Tandai semua, matikan/keluar, Chrome, authuser, URL, garis salat, kontras) | 188/188 lulus ×6 (stabil) |
 | `npm run e2e:media` | 15/15 lulus |
 | `npm run e2e:packaged` ×3 (paket rilis: garis salat, kontras, hook uji diabaikan) | 45/45 lulus ×3 |
-| `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` ×3 | 185/185 lulus ×3 (termasuk fuse dan penolakan port debug di exe rilis) |
+| `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` ×3 | 192/192 lulus ×3 |
 | `npm audit --omit=dev` | 0 temuan |
 
 ### Batasan dan belum teruji

@@ -26,9 +26,9 @@
             300 × 225 px
 ```
 
-Use `kaaba-3d-bg.png` with `background-size: cover; background-position: 50% 50%`. Its 4:3 canvas matches the 300 × 225 panel, so cover introduces no crop. Add a 60% black/navy scrim (55–65% acceptable), strongest behind the countdown and lower labels. The chosen Ka'bah remains about 35–45% of the panel height after reduction, fully visible and legible; keep foreground details darkened enough for white labels.
+Background: `kaaba-bright-bg.png` (the selected `kaaba-3d-bg.png` brightened by about 30%; original generated image, 4:3). The top-down composition was cancelled, so there is no `kaaba-topdown-bg.png`. Use `background-size: cover` at 300 × 225 with position `50% 50%`; keep the Ka'bah and Haram context fully visible. Overlay scrim 35–40%, local rather than uniform: top 0–42% black/navy `#080D18` at 40% (`#080d1866`), middle 42–62% at about 15% (`#080d1826`), bottom 62–100% at 36% (`#080d185c`). Raise only the top or bottom stop if white text fails 4.5:1 contrast. The Ka'bah may still use the subtle parallax already built.
 
-Draw the timeline as an SVG quadratic arc about 224 × 38 px, centered below the countdown. Baseline 1.5 px white/40%; progress 2.5 px amber; marker 5 px with a 1 px dark outline. Use five compact ticks; show full names (Subuh, Dzuhur, Ashar, Maghrib, Isya) with times in a single row below. Keep label text at 10 px minimum and allow slight horizontal spacing reduction before truncating; the names must remain legible. Current-time marker interpolates between adjacent prayer times. Countdown is the primary detail. Optional Terbit belongs only as a dim tick when width allows. Do not make the arc so tall that the panel becomes mostly empty image.
+Prayer timeline: center a 224 × 38 px SVG quadratic arc below the countdown. Unelapsed baseline is 1.5 px white at 55% opacity. Elapsed segment is 2.5 px highlighter green `#B6FF3B`, with a soft 6 px green glow at 45% opacity. Past-prayer markers are 6 px filled green circles with a 1 px dark outline. The next prayer marker is a 6 px green outline with a 2 px glow; pulse its glow gently over 1.8 s using `ease-in-out`, never scale the marker by more than 1 px. When the panel opens, reveal the elapsed segment from the left to the current-time position in 600 ms with `cubic-bezier(0.16, 1, 0.3, 1)`. As prayer time changes, interpolate progress over 350 ms `ease-out`, then illuminate the newly passed marker; keep the countdown as the primary detail. Disable the reveal, pulse, and transition under `prefers-reduced-motion: reduce`, showing the final static state immediately. Use five compact ticks and full names/times (Subuh, Dzuhur, Ashar, Maghrib, Isya) below; keep labels at least 10 px. Optional Terbit stays a dim tick only when space allows.
 
 ### Notes
 
@@ -81,7 +81,8 @@ Scrollable compact list; show up to three rows at once, each at least 28 px visu
 
 ## Design assets
 
-- `kaaba-3d-bg.png`: selected original generated 2048 × 1536 (4:3) photorealistic CGI background, framed to show the whole Ka'bah and surrounding courtyard; exact 300 × 225 fit with centered cover and 60% scrim.
+- `kaaba-bright-bg.png`: current Prayer background; brightened version of `kaaba-3d-bg.png` with the 35–40% scrim above. Preview: `variasi/preview-bright-300x225.png`.
+- `kaaba-3d-bg.png`: original generated 2048 × 1536 background; source for the bright version and fallback.
 - `variasi/`: three original generated candidates and their 300 × 225 previews with a 60% dark scrim and sample prayer text; variation 1 is selected for its balance of Ka'bah visibility, surrounding Haram context, and text space.
 - `kaaba-prayer-bg.png`: earlier background retained as a fallback.
 - `kaaba-prayer-bg-source.png`: original 1024 × 1024 generator output.

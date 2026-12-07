@@ -44,6 +44,8 @@ const DEFAULT_SETTINGS = {
   ihtiyat: true,
   notifications: true,
   autostart: false,
+  gmailMarkRead: false, // "Tandai dibaca" opt-in: butuh izin gmail.modify (diminta saat dinyalakan)
+  gmailMarkOnOpen: true, // bila "Tandai dibaca" aktif: membuka email di notch menandainya dibaca
   ...ADZAN_DEFAULTS
 };
 

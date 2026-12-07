@@ -25,6 +25,9 @@ Uninstall: *Settings → Apps → Installed apps → Notch Windows*.
 - **Lokasi:** saat pertama dibuka, aplikasi bertanya dulu (**Izinkan** atau **Pilih kota manual**). Setelah diizinkan, mode otomatis mengirim alamat IP ke `ipwho.is` (cadangan `ipapi.co`). Pilih mode Manual, atau "Hapus lokasi terdeteksi", untuk mematikannya. Lokasi IP bisa meleset satu-dua kota.
 - **Catatan:** tersimpan otomatis dan terenkripsi di `%APPDATA%\NotchWindows\notes.dat`. Catatan tetap disimpan saat uninstall.
 - **Gmail:** angka utama = percakapan (thread) belum dibaca di INBOX, seperti di Gmail web; email OTP belum dibaca di Spam ditampilkan terpisah ("66 belum dibaca · +1 OTP dari Spam") dan badge tab menjumlahkan keduanya. Trash tidak dihitung. Badge OTP hanya diberikan bila kode (angka 4–8 digit, `123 456`, `12 34 56`, `G-123456`, atau huruf besar+angka) berada dekat kata kunci (kode, verifikasi, OTP, PIN, passcode, …): sekitar 40 karakter sebelum atau sesudahnya dalam kalimat yang sama, atau sendirian di satu baris dekat kata kunci. Tahun, tanggal, nominal, dan nomor referensi tidak dihitung kecuali tepat setelah kata kunci; kode promo/voucher/diskon bukan OTP. Penyamaran terpisah dari badge dan lebih ketat: email yang memuat kata kunci disamarkan semua angkanya. Penyamaran di subjek dan pengirim: pada email OTP semua deretan 4+ angka dan kode huruf+angka disamarkan; pada email biasa hanya angka 6–8 digit yang berdiri sendiri dan kode bergaya OTP (`G-123456`, `ABC-123`), sehingga tahun, tanggal, nominal, jam, dan angka pendek tetap terbaca. Di email tanpa kata kunci, angka yang langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan juga tetap terbaca. Diperiksa tiap 90 detik.
+- **Membaca email:** klik subjek → pop-up di dalam notch (panel melebar sementara, bisa di-scroll) berisi pengirim, subjek, waktu, dan isi sebagai **teks polos**. Email yang hanya punya versi HTML diubah jadi teks, jadi tidak ada gambar remote, skrip, atau tautan aktif. Kode OTP tetap disamarkan sampai Anda klik **Tampilkan kode**; kode tersembunyi lagi saat pop-up ditutup. Isi email tidak disimpan ke disk. Esc atau ✕ menutup. Bila **Tandai dibaca** aktif, membuka email menandainya dibaca (⚙ → "Tandai email dibaca saat dibuka di notch"; tidak berlaku saat klik Tampilkan kode).
+- **Tandai dibaca (opt-in, bawaan mati):** ⚙ → *Gmail* → centang **Tandai dibaca**. Google lalu meminta izin tambahan `gmail.modify` di browser. **Izin itu juga memungkinkan aplikasi mengirim email dan memindahkan email ke Sampah**; Notch Windows hanya memakainya untuk menghapus tanda "belum dibaca". Bila izin itu tidak dicentang di layar Google, fitur tetap mati dan Gmail tetap hanya dibaca. Setelah aktif, tab Gmail punya tombol **Tandai semua dibaca** → konfirmasi "Tandai N email sebagai dibaca?" → semua email belum dibaca di Kotak Masuk ditandai dibaca (Spam tidak). Mematikan centang menghentikan pemakaian izin; untuk mencabutnya di Google, klik **Keluar dari Gmail** lalu **Hubungkan** lagi.
+- **Tautan keluar** (Buka Gmail, Buka di Gmail, login Google) dibuka di **Google Chrome** bila terpasang (dicari di Program Files, Program Files (x86), %LOCALAPPDATA%, lalu App Paths di registry). Tanpa Chrome, browser bawaan Windows yang dipakai. Hanya alamat `https://` yang dibuka, diteruskan sebagai satu argumen tanpa shell. Tautan Gmail memakai akun yang terhubung (`authuser=<alamat>`), bukan selalu akun pertama di browser.
 
 ## Pemberitahuan (hanya di notch)
 
@@ -53,7 +56,7 @@ Aplikasi **tidak memakai notifikasi Windows** (toast di pojok kanan bawah atau A
 1. Buka <https://console.cloud.google.com/> dan buat project.
 2. **APIs & Services → Library** → cari **Gmail API** → **Enable**.
 3. **Google Auth Platform** (OAuth consent screen): isi nama aplikasi dan email; Audience **External**; tambahkan alamat Gmail Anda di **Test users**.
-4. **Data Access → Add or remove scopes** → hanya `https://www.googleapis.com/auth/gmail.readonly`.
+4. **Data Access → Add or remove scopes** → `https://www.googleapis.com/auth/gmail.readonly` (wajib). Tambahkan juga `https://www.googleapis.com/auth/gmail.modify` **hanya bila** Anda ingin memakai fitur **Tandai dibaca**. Izin itu bisa membaca, mengubah label, **mengirim email, dan memindahkan email ke Sampah** (tidak bisa menghapus permanen). Aplikasi hanya memakainya untuk menghapus label UNREAD, dan baru memintanya saat Anda mencentang Tandai dibaca.
 5. **Clients → Create client** → Application type **Desktop app**.
 6. Salin **Client ID** dan **Client Secret**.
 7. Di Notch Windows: ⚙ → *Gmail* → tempel keduanya → **Simpan** → **Hubungkan** → login di browser (maksimal 2 menit).
@@ -63,6 +66,7 @@ Catatan:
 - Dalam status *Testing*, Google mengakhiri sesi setelah 7 hari; klik **Hubungkan ulang**.
 - Akun kantor (Google Workspace) mungkin butuh izin admin.
 - **Keluar dari Gmail** mencabut token di Google dan menghapus `gmail.dat`.
+- **Sudah terhubung sebelum versi ini?** Tidak perlu apa-apa: koneksi lama tetap hanya baca. Untuk memakai Tandai dibaca, tambahkan `gmail.modify` di Data Access (langkah 4) lalu centang **Tandai dibaca**.
 
 ## Pengembangan
 
@@ -79,7 +83,8 @@ npm run dist       # installer di dist\
 npm run e2e:packaged # WAJIB setelah dist: menjalankan paket rilis (halaman termuat, teks tidak terpotong)
 npm run assets     # buat ulang ikon
 # Semua skrip uji memakai folder data sementara lewat scripts/testenv.js (menolak %APPDATA%\NotchWindows).
-npx electron scripts/make-background.js   # latar salat (WebP 600x450) dari design\kaaba-3d-bg.png
+npx electron scripts/make-background.js   # latar salat (WebP 600x450): design\kaaba-bright-bg.png bila ada, selain itu design\kaaba-3d-bg.png
+                                          # berkas lain: npx electron scripts/make-background.js path\ke\gambar.png (rasio 4:3)
 ```
 
 Struktur: `src/main` (proses utama), `src/renderer` (UI), `native` (skrip GSMTC), `test`, `scripts`, `design` (dari Designer).

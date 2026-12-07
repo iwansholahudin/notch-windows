@@ -7,8 +7,11 @@
   File "/oname=$PLUGINSDIR\harden-acl.ps1" "${BUILD_RESOURCES_DIR}\harden-acl.ps1"
   nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\harden-acl.ps1" -Path "$INSTDIR"'
   Pop $0
-  ${if} $0 != 0
-  ${andIf} $0 != 10
+  ${if} $0 == 11
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Izin folder instalasi TIDAK diubah, karena nama foldernya bukan 'Notch Windows':$\r$\n$INSTDIR$\r$\n$\r$\nSupaya isi folder lain tidak ikut diubah, installer hanya memperketat folder bernama 'Notch Windows'. Bila folder ini bisa diubah akun lain, Notch Windows akan menampilkan peringatan. Disarankan pasang ulang ke lokasi bawaan." /SD IDOK
+  ${elseIf} $0 == 10
+    ; di bawah %LOCALAPPDATA%: ACL sudah benar, tidak diubah
+  ${elseIf} $0 != 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "Izin folder instalasi tidak bisa diperketat:$\r$\n$INSTDIR$\r$\n$\r$\nAkun lain di komputer ini mungkin bisa mengubah berkas aplikasi. Pasang ulang ke lokasi bawaan (folder Programs milik Anda), atau minta admin memperketat izin folder ini. Notch Windows juga akan menampilkan peringatan." /SD IDOK
   ${endif}
   Pop $0

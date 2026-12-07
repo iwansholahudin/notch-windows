@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { testEnv } = require('./testenv');
+const { runMailChecks } = require('./e2e-mail');
 const root = path.join(__dirname, '..');
 const unpacked = path.resolve(process.argv[2] || path.join(root, 'dist', 'win-unpacked'));
 const { getCurrentFuseWire, FuseV1Options } = require(path.join(root, 'node_modules', '@electron', 'fuses'));
@@ -170,6 +171,9 @@ async function launchCopy(exePath, dataDir, stdio = 'ignore') {
     ws.close();
     app.kill();
     await sleep(2500);
+
+    // ---------- Gmail (pop-up, tandai dibaca, scope), Chrome, garis salat di paket rilis ----------
+    await runMailChecks({ exe: path.join(copy, 'electron.exe'), port: PORT, check, label: 'di paket rilis', mail: false });
 
     // ---------- Folder terbuka untuk Authenticated Users + MediaHelper diubah akun lain ----------
     fs.appendFileSync(path.join(copy, 'resources', 'MediaHelper.ps1'), '\n# diubah akun lain\n');

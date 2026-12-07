@@ -78,7 +78,7 @@ test('installer: ACL diperketat setelah instal/upgrade; gagal = peringatan (seny
   assert.ok(custom, 'customInstall ada');
   assert.match(custom[1], /harden-acl\.ps1" -Path "\$INSTDIR"/);
   assert.match(custom[1], /\$PLUGINSDIR\\harden-acl\.ps1/);
-  assert.match(custom[1], /\$0 != 0[\s\S]*\$0 != 10/);
+  assert.match(custom[1], /\$0 == 11[\s\S]*MessageBox[^\n]*bukan 'Notch Windows'[^\n]*\/SD IDOK[\s\S]*\$0 == 10[\s\S]*\$0 != 0/);
   assert.match(custom[1], /MessageBox[^\n]*\/SD IDOK/);
   assert.match(nsh, /Delete "\$APPDATA\\NotchWindows\\media-helper\.ps1"/);
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -118,8 +118,21 @@ test('harden-acl.ps1 + pemeriksaan startup: folder terbuka terdeteksi, lalu dipe
 
     assert.equal(run(path.join(process.env.LOCALAPPDATA, 'Programs', 'Notch Windows')).status, 10, 'di bawah %LOCALAPPDATA%: dilewati');
     assert.equal(run(path.join(dir, 'tidak-ada')).status, 1, 'folder tidak ada: gagal');
-    const denied = run(path.join(process.env.SystemRoot, 'System32'));
-    assert.equal(denied.status, 1, 'tanpa izin (butuh admin): gagal, tidak diam-diam berhasil');
+    // N16: folder yang namanya bukan "Notch Windows" (mis. folder induk atau D:\) tidak pernah direset.
+    const other = path.join(dir, 'Folder Lain');
+    fs.mkdirSync(path.join(other, 'isi'), { recursive: true });
+    fs.writeFileSync(path.join(other, 'isi', 'berkas.txt'), 'x');
+    execFileSync(icacls, [path.join(other, 'isi', 'berkas.txt'), '/grant', '*S-1-1-0:M']);
+    const aclBefore = execFileSync(icacls, [path.join(other, 'isi', 'berkas.txt')], { encoding: 'utf8' });
+    const skipped = run(other);
+    assert.equal(skipped.status, 11, 'nama folder lain: dilewati dengan kode 11');
+    assert.match(skipped.stderr, /Dilewati/);
+    assert.equal(execFileSync(icacls, [path.join(other, 'isi', 'berkas.txt')], { encoding: 'utf8' }), aclBefore, 'isi folder lain tidak diubah');
+    assert.equal(run(dir).status, 11, 'folder induk tidak direset');
+    const denied = run(path.join(process.env.LOCALAPPDATA, '..', '..', 'Notch Windows'));
+    assert.equal(denied.status, 1, 'folder Notch Windows yang tidak ada: gagal');
+    const system = run(path.join(process.env.SystemRoot, 'System32'));
+    assert.equal(system.status, 11, 'System32: dilewati (nama bukan Notch Windows), tidak disentuh');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

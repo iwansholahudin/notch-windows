@@ -24,8 +24,15 @@ contextBridge.exposeInMainWorld('notch', {
     login: call('gmail:login'),
     logout: call('gmail:logout'),
     refresh: call('gmail:refresh'),
-    open: call('gmail:open')
+    open: call('gmail:open'),
+    read: call('gmail:read'),
+    prepareMarkAll: call('gmail:prepareMarkAll'),
+    markAll: call('gmail:markAll'),
+    enableMarkRead: call('gmail:enableMarkRead'),
+    disableMarkRead: call('gmail:disableMarkRead'),
+    setMarkOnOpen: call('gmail:setMarkOnOpen')
   },
+  reader: call('window:reader'),
   adzan: { test: call('adzan:test'), choose: call('adzan:choose'), reset: call('adzan:reset') },
   onAdzan: on('adzan'),
   onWindow: on('window'),

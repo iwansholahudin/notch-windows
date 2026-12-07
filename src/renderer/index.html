@@ -20,7 +20,7 @@
   <main id="panel">
     <!-- Latar panel salat: ganti gambarnya di style.css (.bg-layer.base). Lapisan tambahan = div .bg-layer baru
          dengan data-depth (geser maks., px) dan data-tilt (miring maks., derajat). -->
-    <div id="prayer-bg" aria-hidden="true">
+    <div id="prayer-bg" data-art="bright" aria-hidden="true">
       <div class="bg-layer base" data-depth="6" data-tilt="2"></div>
     </div>
     <nav>
@@ -93,7 +93,33 @@
       <div id="mail-sub" class="muted"></div>
       <div id="mail-error" class="error" hidden></div>
       <ul id="mail-list"></ul>
-      <button type="button" id="mail-open">Buka Gmail</button>
+      <div class="mail-actions">
+        <button type="button" id="mail-markall" title="Tandai semua email belum dibaca di Kotak Masuk sebagai dibaca">Tandai semua dibaca</button>
+        <button type="button" id="mail-open">Buka Gmail</button>
+      </div>
+      <div id="mail-status" class="muted" role="status"></div>
+
+      <!-- Pop-up email: hanya teks (textContent), tanpa HTML, gambar, atau tautan aktif. -->
+      <div id="mail-reader" class="overlay" role="dialog" aria-modal="true" aria-labelledby="reader-subject" hidden>
+        <header>
+          <h2 id="reader-subject"></h2>
+          <button type="button" id="reader-close" title="Tutup (Esc)" aria-label="Tutup">✕</button>
+        </header>
+        <div id="reader-meta" class="muted"><b id="reader-from"></b> · <span id="reader-time"></span></div>
+        <pre id="reader-body" tabindex="0"></pre>
+        <div class="row">
+          <button type="button" id="reader-reveal" hidden>Tampilkan kode</button>
+          <button type="button" id="reader-gmail">Buka di Gmail</button>
+          <span id="reader-status" class="muted" role="status"></span>
+        </div>
+      </div>
+      <div id="mail-confirm" class="overlay" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text" hidden>
+        <p id="confirm-text"></p>
+        <div class="row">
+          <button type="button" id="confirm-yes" class="primary">Tandai</button>
+          <button type="button" id="confirm-no">Batal</button>
+        </div>
+      </div>
     </section>
 
     <section id="view-settings" class="view">
@@ -147,7 +173,7 @@
       </form>
       <form id="gmail-form">
         <fieldset>
-          <legend>Gmail (OAuth, hanya baca)</legend>
+          <legend>Gmail (OAuth)</legend>
           <label>Client ID <input id="client-id" maxlength="200" autocomplete="off" placeholder="…apps.googleusercontent.com"></label>
           <label>Client Secret <input id="client-secret" type="password" maxlength="200" autocomplete="off"></label>
           <p class="muted small">Disimpan terenkripsi di komputer ini. Langkah membuatnya ada di README.</p>
@@ -157,11 +183,17 @@
             <button type="button" id="gmail-logout">Keluar dari Gmail</button>
           </div>
           <div id="gmail-status" class="muted" role="status"></div>
+          <!-- Opt-in (N14): izin gmail.modify baru diminta saat dicentang. Teksnya harus jujur soal kemampuan izin itu. -->
+          <label class="check"><input type="checkbox" id="gmail-markread" aria-describedby="gmail-markread-note"> Tandai dibaca (butuh izin tambahan)</label>
+          <p id="gmail-markread-note" class="muted small">Saat dicentang, Google meminta izin <b>gmail.modify</b>. Izin itu juga memungkinkan aplikasi <b>mengirim email</b> dan <b>memindahkan email ke Sampah</b> atas nama Anda. Notch Windows hanya memakainya untuk menghapus tanda "belum dibaca". Bawaan: hanya baca. Mematikan fitur ini tidak mencabut izin di Google; untuk mencabutnya, klik Keluar dari Gmail lalu Hubungkan lagi.</p>
+          <label class="check"><input type="checkbox" id="gmail-mark-open"> Tandai email dibaca saat dibuka di notch</label>
+          <div id="markread-status" class="muted" role="status"></div>
         </fieldset>
       </form>
     </section>
   </main>
 
+  <script src="arc-math.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

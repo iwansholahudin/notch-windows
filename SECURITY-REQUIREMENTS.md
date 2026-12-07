@@ -2,7 +2,7 @@
 
 Dokumen ini wajib dipenuhi sebelum rilis. Setiap poin bisa diverifikasi lewat kode, konfigurasi, atau tes. Status awal semua poin: **belum diterapkan**.
 
-Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontrol musik (Windows media session), notifikasi Gmail (OAuth, scope `gmail.readonly`, filter spam, hitung email OTP).
+Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontrol musik (Windows media session), notifikasi Gmail (OAuth, scope `gmail.readonly`; `gmail.modify` opt-in untuk "Tandai dibaca"; filter spam, hitung email OTP, pop-up teks polos).
 
 ---
 
@@ -11,7 +11,9 @@ Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontr
 - **OAUTH-1** Gunakan Authorization Code flow dengan **PKCE** (`code_challenge_method=S256`). Jangan pakai implicit flow.
 - **OAUTH-2** Redirect memakai **loopback**: `http://127.0.0.1:<port-acak>/callback`. Jangan pakai custom URI scheme atau webview untuk login.
 - **OAUTH-3** Parameter `state` acak (minimal 128-bit), dibuat per login, dan **wajib dicocokkan** saat callback. Tolak callback jika tidak cocok.
-- **OAUTH-4** Scope minimal: hanya `https://www.googleapis.com/auth/gmail.readonly`. Jangan tambah `gmail.modify`, `mail.google.com`, atau scope lain tanpa persetujuan keamanan.
+- **OAUTH-4** Scope bawaan: hanya `https://www.googleapis.com/auth/gmail.readonly`. `https://www.googleapis.com/auth/gmail.modify` bersifat **opt-in** (N14): hanya diminta lewat incremental auth (`include_granted_scopes=true`) saat pengguna menyalakan "Tandai dibaca" di Pengaturan, dengan teks yang menyebutkan bahwa izin itu **juga memungkinkan mengirim email dan memindahkan email ke Sampah** (`users.messages.send` dan `trash` menerimanya; hanya hapus permanen yang tidak). Alasan memakai `gmail.modify`: `gmail.readonly` tidak bisa mengubah label, dan Google tidak punya scope yang lebih sempit untuk menghapus label UNREAD. Endpoint tulis yang dipakai hanya `users.messages.batchModify` dengan `removeLabelIds: ["UNREAD"]`. Jangan tambah `mail.google.com`, `gmail.send`, atau scope lain tanpa persetujuan keamanan.
+- **OAUTH-8** Persetujuan parsial ditangani: bila `gmail.modify` tidak dicentang, token baru tetap dipakai sebagai hanya-baca dan "Tandai dibaca" tetap mati. Bila izin baca pun tidak diberikan, token baru tidak disimpan dan koneksi lama tetap. Scope token dicatat dari respons Google (login dan refresh); tanpa catatan scope = hanya baca. Fitur aktif hanya bila pengguna menyalakannya DAN token memuat `gmail.modify`. Mematikan fitur menghentikan pemakaian izin; mencabutnya di Google lewat "Keluar dari Gmail" (logout juga mematikan fitur).
+- **OAUTH-9** "Tandai semua dibaca" dua langkah: proses utama menghitung id dan memberi token konfirmasi sekali pakai (berlaku 2 menit); hanya id yang dihitung itu yang ditandai setelah pengguna mengonfirmasi "Tandai N email sebagai dibaca?". Renderer tidak bisa mengirim daftar id sendiri.
 - **OAUTH-5** Server loopback hanya mendengar di `127.0.0.1`, hanya menerima satu request, lalu ditutup (timeout ±2 menit).
 - **OAUTH-6** Client secret tidak boleh dianggap rahasia di aplikasi desktop. Jangan menaruhnya di kode atau repo. Gunakan PKCE dan client ID dari konfigurasi; jika Google memberi client secret untuk tipe Desktop, simpan di luar repo (lihat bagian 2).
 - **OAUTH-7** Logout menghapus token lokal dan memanggil endpoint revoke Google.
@@ -30,6 +32,13 @@ Cakupan aplikasi: jadwal salat (lokasi via IP geolocation), catatan lokal, kontr
 - **LOG-1** Jangan mencetak token, authorization code, `Authorization` header, isi email, atau kode OTP ke console, file log, crash report, atau telemetry.
 - **LOG-2** Untuk error API Google, log hanya status code dan pesan generik. Jangan log body response yang mungkin berisi data pengguna.
 - **LOG-3** Lokasi (lat/long) dan alamat IP jangan dilog.
+- **LOG-4** Isi email untuk pop-up hanya ada di memori selama pop-up terbuka: tidak disimpan ke disk, cache, atau log. Kode OTP di pop-up disamarkan; kode asli hanya dikirim ke renderer setelah klik eksplisit "Tampilkan kode", tidak disimpan, dan dihapus dari tampilan saat pop-up ditutup.
+
+## 3a. Tautan Keluar (Chrome)
+
+- **URL-1** Hanya `https://` yang boleh dibuka. URL ditolak bila memuat spasi, tanda kutip, `\`, `^`, `{`, `}`, `|`, `<`, `>`, backtick, karakter kendali, kredensial (`user@`), atau lebih dari 4096 karakter (`src/main/browser.js`, `safeUrl`).
+- **URL-2** Chrome dijalankan dengan `spawn` tanpa shell (`shell: false`), argumen `--` lalu URL sebagai satu argumen, sehingga URL tidak bisa menjadi opsi Chrome. Lokasi Chrome: Program Files, Program Files (x86), %LOCALAPPDATA%, lalu App Paths (HKLM/HKCU); hasil harus path absolut bernama `chrome.exe` yang ada. Tanpa Chrome: `shell.openExternal`.
+- **URL-3** Renderer tidak pernah mengirim URL: hanya id email (`[A-Za-z0-9_-]{1,64}`); URL Gmail dirangkai di proses utama. URL login harus diawali `https://accounts.google.com/`.
 
 ## 4. Hardening Electron
 
@@ -102,11 +111,14 @@ Catatan implementasi (seek, bagian dari MEDIA-1):
 | 1 | Tidak ada secret di repo | `git grep -iE "client_secret|refresh_token|access_token|api[_-]?key"` |
 | 2 | CSP aktif | Periksa header/meta di HTML |
 | 3 | `nodeIntegration` false, `contextIsolation` true, `sandbox` true | Periksa `BrowserWindow` config |
-| 4 | Scope hanya `gmail.readonly` | Periksa string scope di kode OAuth |
+| 4 | Scope bawaan `gmail.readonly`; `gmail.modify` hanya opt-in; satu-satunya endpoint tulis `messages.batchModify` (removeLabelIds UNREAD) | `test/gmail-modify.test.js` (N14) dan panggilan `api(..., { method: 'POST' })` di `gmail.js` |
+| 10 | Pengurai HTML email linear (N15) | `test/review-fixes.test.js`: pola 200 KB masing-masing < 100 ms |
+| 11 | Hook uji mati di paket rilis | `test/review-fixes.test.js`; `src/main/testhooks.js` (`!fromAsar`, hanya `http://127.0.0.1:<port>`) |
 | 5 | Token tidak ada di renderer | Coba `window.require` dan `localStorage` dari DevTools; harus gagal/kosong |
 | 6 | OTP tidak tersimpan | Cari tulis file/DB untuk kode OTP |
 | 7 | `npm audit` bersih untuk high/critical | `npm audit --omit=dev` |
-| 8 | Isi email tidak di-HTML | Cari `innerHTML`, `dangerouslySetInnerHTML` |
+| 8 | Isi email tidak di-HTML | Cari `innerHTML`, `dangerouslySetInnerHTML`; pop-up memakai `textContent` di `<pre>` |
+| 9 | Tautan keluar aman | `node --test test/browser.test.js` (validasi URL, argumen Chrome, urutan pencarian) |
 
 ---
 

@@ -5,11 +5,21 @@ const http = require('node:http');
 const { randomBytes, createHash } = require('node:crypto');
 const { isOtp, hasKeyword, maskCodes, extractText, stripHtml } = require('./otp');
 
-const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+// Bawaan: hanya gmail.readonly. gmail.modify OPT-IN (N14): baru diminta lewat incremental auth saat pengguna menyalakan
+// "Tandai dibaca". Catatan jujur: gmail.modify juga MENGIZINKAN mengirim email (users.messages.send) dan memindahkan
+// email ke Sampah (trash); hanya hapus permanen yang tidak. Aplikasi ini hanya memakai users.messages.batchModify dengan
+// removeLabelIds ["UNREAD"].
+const READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const MODIFY_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
+const SCOPE = READONLY_SCOPE; // scope login bawaan
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
-const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const ENDPOINTS = {
+  token: 'https://oauth2.googleapis.com/token',
+  revoke: 'https://oauth2.googleapis.com/revoke',
+  api: 'https://gmail.googleapis.com/gmail/v1/users/me'
+};
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const BATCH = 1000; // batas ids per users.messages.batchModify
 const LOGIN_TIMEOUT = 2 * 60 * 1000;
 // Pencarian sisi Gmail (mencakup isi email) untuk menemukan kandidat OTP tanpa mengunduh semua isi.
 const OTP_QUERY = 'code OR "sandi sekali pakai" OR kode OR verifikasi OR verification OR verify OR otp OR "one-time" OR "one time" OR passcode OR "security code" OR pin OR "kode akses" OR "kode keamanan"';
@@ -71,8 +81,10 @@ function waitForCode(state, openBrowser, buildUrl, timeout = LOGIN_TIMEOUT) {
  * @param store { read(fallback), write(value), remove() } terenkripsi, berisi
  *              { clientId, clientSecret, refreshToken }
  */
-function createGmail({ store, openBrowser, fetchImpl = fetch }) {
+function createGmail({ store, openBrowser, fetchImpl = fetch, endpoints = ENDPOINTS }) {
+  const { token: TOKEN_URL, revoke: REVOKE_URL, api: API } = { ...ENDPOINTS, ...endpoints };
   let access = null; // { token, expires }
+  let account = null; // alamat Gmail yang terhubung (hanya di memori), untuk authuser= di tautan Gmail
   const cache = new Map(); // id -> ringkasan tanpa isi email dan tanpa kode
 
   const saved = () => store.read({});
@@ -91,12 +103,18 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
       throw new GmailError(`Google menolak permintaan token (HTTP ${res.status})`, 'token');
     }
     access = { token: data.access_token, expires: Date.now() + (data.expires_in - 60) * 1000 };
+    // Catat scope yang benar-benar diberikan (token lama: readonly). Token tidak ikut dicatat di sini.
+    const current = saved();
+    // Hanya respons refresh: itulah scope token yang tersimpan. Respons login dicatat oleh login() setelah diperiksa.
+    if (body.grant_type === 'refresh_token' && typeof data.scope === 'string' && current.refreshToken && current.scope !== data.scope) store.write({ ...current, scope: data.scope });
     return data;
   }
 
   const credentials = (s) => ({ client_id: s.clientId, ...(s.clientSecret ? { client_secret: s.clientSecret } : {}) });
 
-  async function login() {
+  // modify=true: incremental auth (include_granted_scopes) untuk menambah gmail.modify. Persetujuan parsial didukung:
+  // bila gmail.modify tidak dicentang, token baru tetap hanya-baca dan hasilnya { modify: false }.
+  async function login({ modify = false } = {}) {
     const s = saved();
     if (!s.clientId) throw new GmailError('Isi Client ID dulu di Pengaturan', 'client');
     const verifier = randomBytes(48).toString('base64url');
@@ -107,7 +125,8 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
         client_id: s.clientId,
         redirect_uri: uri,
         response_type: 'code',
-        scope: SCOPE,
+        scope: modify ? `${READONLY_SCOPE} ${MODIFY_SCOPE}` : READONLY_SCOPE,
+        include_granted_scopes: 'true',
         state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'),
         code_challenge_method: 'S256',
@@ -124,13 +143,22 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
       grant_type: 'authorization_code'
     });
     if (!data.refresh_token) throw new GmailError('Google tidak memberi refresh token', 'token');
-    store.write({ ...s, refreshToken: data.refresh_token });
+    const granted = typeof data.scope === 'string' ? data.scope.split(/\s+/) : [READONLY_SCOPE];
+    // Izin baca tidak dicentang sama sekali: token baru tidak disimpan, koneksi lama (bila ada) tetap.
+    if (!granted.includes(READONLY_SCOPE) && !granted.includes(MODIFY_SCOPE)) {
+      access = null;
+      throw new GmailError('Izin membaca Gmail tidak diberikan', 'denied');
+    }
+    store.write({ ...saved(), refreshToken: data.refresh_token, scope: granted.join(' ') });
     cache.clear();
+    account = null;
+    return { modify: granted.includes(MODIFY_SCOPE) };
   }
 
   async function logout() {
     const s = saved();
     access = null;
+    account = null;
     cache.clear();
     if (!s.refreshToken) {
       store.remove();
@@ -153,21 +181,27 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
     return { revoked };
   }
 
-  async function api(path, retried = false) {
+  async function api(path, { method = 'GET', body } = {}, retried = false) {
     if (!access || Date.now() >= access.expires) {
       const s = saved();
       await tokenRequest({ ...credentials(s), refresh_token: s.refreshToken, grant_type: 'refresh_token' });
     }
     const res = await fetchImpl(`${API}${path}`, {
-      headers: { authorization: `Bearer ${access.token}` },
+      method,
+      headers: { authorization: `Bearer ${access.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(15000)
     });
     if (res.status === 401 && !retried) {
       access = null;
-      return api(path, true);
+      return api(path, { method, body }, true);
     }
+    if (res.status === 403 && method !== 'GET') throw new GmailError('Google menolak menandai dibaca: izin "Tandai dibaca" tidak ada', 'scope');
     if (!res.ok) throw new GmailError(`Gmail API error (HTTP ${res.status})`, res.status === 404 ? 'gone' : 'api');
-    return res.json();
+    if (res.status === 204) return {};
+    if (typeof res.text !== 'function') return res.json();
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
   }
 
   async function listIds(label, max, search) {
@@ -215,8 +249,9 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
       otp,
       trash: (data.labelIds || []).includes('TRASH')
     };
-    cache.set(id, summary);
-    return summary;
+    // id ikut ke renderer (untuk membuka email); id Gmail tidak memuat isi.
+    cache.set(id, { id, ...summary });
+    return cache.get(id);
   }
 
   async function messages(ids, candidates) {
@@ -231,6 +266,11 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
   // di SPAM dihitung terpisah. TRASH tidak dihitung.
   async function summary(listSize = 8) {
     const label = await api('/labels/INBOX');
+    if (!account) {
+      // users.getProfile (boleh dengan gmail.readonly). Hanya alamat yang wajar yang dipakai.
+      const email = String((await api('/profile').catch(() => ({}))).emailAddress || '');
+      account = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/.test(email) ? email : null;
+    }
     const inboxIds = await listIds('INBOX', 30);
     const spamIds = await listIds('SPAM', 300);
     const candidates = new Set([...(await listIds('INBOX', 30, OTP_QUERY)), ...(await listIds('SPAM', 300, OTP_QUERY))]);
@@ -254,13 +294,63 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
     };
   }
 
+  const modifyAllowed = (s = saved()) => typeof s.scope === 'string' && s.scope.split(/\s+/).includes(MODIFY_SCOPE);
+
+  // Satu email untuk pop-up: teks polos (text/plain; HTML diubah jadi teks, tanpa gambar dan tautan aktif).
+  // Kode OTP disamarkan kecuali reveal=true (klik eksplisit). Tidak ada yang disimpan ke disk atau cache.
+  async function read(id, { reveal = false } = {}) {
+    if (typeof id !== 'string' || !MESSAGE_ID.test(id)) throw new GmailError('Email tidak valid', 'input');
+    const data = await api(`/messages/${encodeURIComponent(id)}?format=full`);
+    const headers = (data.payload && data.payload.headers) || [];
+    const header = (name) => (headers.find((h) => h.name.toLowerCase() === name) || {}).value || '';
+    const from = header('from');
+    const subject = header('subject');
+    const snippet = stripHtml(data.snippet || '');
+    const body = extractText(data.payload).trim();
+    const otp = isOtp(subject, body, from, snippet);
+    const hide = otp || [subject, from, snippet, body].some((t) => hasKeyword(t));
+    const view = (text, max) => (reveal ? text : maskCodes(text, hide)).slice(0, max);
+    const masked = [from, subject, body].some((t) => maskCodes(t, hide) !== t);
+    return {
+      id,
+      from: view(from, 200),
+      subject: view(subject, 300) || '(tanpa subjek)',
+      time: Number(data.internalDate) || 0,
+      body: view(body, 20000) || '(isi kosong)',
+      otp,
+      masked,
+      revealed: Boolean(reveal && masked),
+      unread: (data.labelIds || []).includes('UNREAD')
+    };
+  }
+
+  // Id semua email (bukan thread) belum dibaca di INBOX, untuk "Tandai semua dibaca".
+  const unreadInboxIds = () => listIds('INBOX', 5000);
+
+  // Hapus label UNREAD lewat users.messages.batchModify (maks. 1000 id per panggilan).
+  async function markRead(ids) {
+    if (!modifyAllowed()) throw new GmailError('Izin "Tandai dibaca" belum diberikan', 'scope');
+    const clean = [...new Set(ids)].filter((id) => typeof id === 'string' && MESSAGE_ID.test(id));
+    for (let i = 0; i < clean.length; i += BATCH) {
+      await api('/messages/batchModify', { method: 'POST', body: { ids: clean.slice(i, i + BATCH), removeLabelIds: ['UNREAD'] } });
+    }
+    for (const id of clean) cache.delete(id);
+    return clean.length;
+  }
+
   return {
     login,
     logout,
     summary,
+    read,
+    unreadInboxIds,
+    markRead,
+    account: () => account,
     status() {
       const s = saved();
-      return { clientId: s.clientId || '', hasSecret: Boolean(s.clientSecret), connected: Boolean(s.refreshToken) };
+      const connected = Boolean(s.refreshToken);
+      // modify: izin gmail.modify ada di token (scope tercatat). Token lama tanpa catatan scope = hanya baca.
+      return { clientId: s.clientId || '', hasSecret: Boolean(s.clientSecret), connected, modify: connected && modifyAllowed(s) };
     },
     async setClient(clientId, clientSecret) {
       const s = saved();
@@ -272,4 +362,4 @@ function createGmail({ store, openBrowser, fetchImpl = fetch }) {
   };
 }
 
-module.exports = { createGmail, waitForCode, GmailError, SCOPE };
+module.exports = { createGmail, waitForCode, GmailError, SCOPE, READONLY_SCOPE, MODIFY_SCOPE, ENDPOINTS };

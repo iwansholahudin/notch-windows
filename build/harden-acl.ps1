@@ -2,14 +2,21 @@
 # Bila folder instalasi BUKAN di bawah %LOCALAPPDATA%, pewarisan ACL diputus dan hanya pengguna yang
 # memasang (SID), SYSTEM, dan Administrators yang mendapat Full Control. Isi folder direset supaya hanya
 # mewarisi ACL baru itu (ACE eksplisit lama, mis. dari akun lain, dibuang).
-# Kode keluar: 0 = diperketat, 10 = dilewati (di bawah %LOCALAPPDATA%), 1 = gagal (mis. butuh admin).
-param([Parameter(Mandatory = $true)][string]$Path)
+# Pengaman (N16): ACL hanya diubah bila nama folder terakhir persis "Notch Windows". Folder lain (mis. D:\ atau
+# D:\Program bila pengguna memilih folder induk) TIDAK diubah, karena icacls /reset /T akan mereset semua isinya.
+# Kode keluar: 0 = diperketat, 10 = dilewati (di bawah %LOCALAPPDATA%), 11 = dilewati (nama folder bukan
+# "Notch Windows"; installer memperingatkan), 1 = gagal (mis. butuh admin).
+param([Parameter(Mandatory = $true)][string]$Path, [string]$AppFolder = 'Notch Windows')
 $ErrorActionPreference = 'Stop'
 try {
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
     $local = [IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\')
     if ($full -ieq $local -or $full.StartsWith("$local\", [StringComparison]::OrdinalIgnoreCase)) { exit 10 }
     if (-not [IO.Directory]::Exists($full)) { throw "Folder tidak ada: $full" }
+    if ([IO.Path]::GetFileName($full) -ine $AppFolder) {
+        [Console]::Error.WriteLine("Dilewati: nama folder bukan '$AppFolder': $full")
+        exit 11
+    }
 
     $owners = @(
         [Security.Principal.WindowsIdentity]::GetCurrent().User,

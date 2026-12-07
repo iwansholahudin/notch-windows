@@ -26,6 +26,7 @@ body[data-alert] #pill-icon { display: block; }
 body[data-alert="prayer"] #pill-icon svg[data-icon="prayer"], body[data-alert="mail"] #pill-icon svg[data-icon="mail"],
 body[data-alert="otp"] #pill-icon svg[data-icon="otp"], body[data-alert="warn"] #pill-icon svg[data-icon="warn"] { display: block; }
 body[data-alert="warn"] #pill-icon { color: #ff8a7a; }
+body[data-alert] #pill-text.long { min-width: 0; white-space: normal; font-size: 11px; line-height: 13px; text-align: center; }
 #pill-badge { flex: none; min-width: 14px; padding: 0 4px; border-radius: 7px; background: #d64545; font-size: 10px; line-height: 14px; text-align: center; }
 #pill-stop { display: none; color: #d8b36a; font-size: 9px; }
 body[data-adzan="playing"] #pill-stop { display: inline; }
@@ -68,18 +69,32 @@ nav button.active { box-shadow: inset 0 -2px #d8b36a; }
 #panel > nav, #panel > .view { position: relative; z-index: 1; }
 .bg-layer { position: absolute; inset: 0; background: 50% 50% / cover no-repeat; transform: scale(1.06); transition: transform 180ms ease-out; }
 .bg-layer.base { background-image: url("../../assets/kaaba.webp"); }
-/* Scrim sekitar 60%, makin gelap di bawah supaya busur dan nama salat terbaca di atas lantai terang */
+/* Scrim per jenis latar (#prayer-bg data-art, diatur scripts/make-background.js).
+   3d: sekitar 60%, makin gelap di bawah supaya busur dan nama salat terbaca di atas lantai terang. */
 #prayer-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#070a1299, #070a1285 45%, #070a12bf 70%, #070a12db); }
+/* bright (design/README.md, kaaba-bright-bg.png): scrim lokal 35-40%, tengah tetap terang supaya Ka'bah jelas.
+   0-42% #080d18 40%, 42-62% 15%, 62-100% 53%; peralihan 4% supaya tidak bergaris. Stop bawah dinaikkan dari 36% ke 53%:
+   lantai Haram yang terang membuat label waktu salat (65-77%) di bawah 4.5:1 pada 36% (spesifikasi: naikkan stop bawah bila gagal). */
+#prayer-bg[data-art="bright"]::after { background: linear-gradient(#080d1866 0%, #080d1866 40%, #080d1826 44%, #080d1826 60%, #080d1887 64%, #080d1887 100%); }
 @media (prefers-reduced-motion: reduce) { .bg-layer { transform: none !important; transition: none; } }
 #countdown { font-size: 18px; line-height: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #next-name { font-size: 10px; line-height: 14px; color: #e0e2e8; }
 #arc { width: 232px; height: 40px; flex: none; margin: 8px 0 3px; overflow: visible; }
-#arc .track { fill: none; stroke: #ffffff66; stroke-width: 1.5; }
-#arc .done { fill: none; stroke: #d8b36a; stroke-width: 2.5; }
-#arc .tick { stroke: #fff; stroke-width: 1.5; }
-#arc .tick.next { stroke: #d8b36a; }
+/* Garis waktu (design/README.md "Prayer timeline"): sisa = putih 55%, sudah lewat = stabilo #B6FF3B berpendar */
+#arc .track { fill: none; stroke: #ffffff8c; stroke-width: 1.5; }
+#arc .done { fill: none; stroke: #b6ff3b; stroke-width: 2.5; stroke-linecap: butt; stroke-dasharray: 0 1;
+  filter: drop-shadow(0 0 3px #b6ff3b73); transition: stroke-dasharray 350ms ease-out; }
+#arc .mark { r: 3px; stroke: #0b0d12; stroke-width: 1; }
+#arc .mark.future { r: 2px; fill: #ffffffb3; stroke: none; }
+/* Tanda yang baru terlewati menyala setelah garis selesai bergerak (350 ms) */
+#arc .mark.past { fill: #b6ff3b; transition: fill 200ms ease-out 350ms; }
+#arc .mark.next { fill: #0b0d12; stroke: #b6ff3b; stroke-width: 1.5; filter: drop-shadow(0 0 2px #b6ff3b); animation: arc-pulse 1.8s ease-in-out infinite alternate; }
+@keyframes arc-pulse { from { filter: drop-shadow(0 0 1px #b6ff3b80); } to { filter: drop-shadow(0 0 3px #b6ff3bf2); } }
 #arc .sunrise { fill: #a7acb5; }
-#arc .now { fill: #f6f7f8; stroke: #111318; stroke-width: 1; }
+#arc .now { r: 2.5px; fill: #f6f7f8; stroke: #111318; stroke-width: 1; transition: cx 350ms ease-out, cy 350ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  #arc .done, #arc .mark, #arc .now { transition: none !important; animation: none !important; }
+}
 /* 5 kolom x 56px: pusat kolom sejajar dengan tanda pada busur */
 #times { list-style: none; display: grid; grid-template-columns: repeat(5, 56px); text-align: center; font-size: 10px; line-height: 13px; font-variant-numeric: tabular-nums; }
 #times li { display: flex; flex-direction: column; }
@@ -138,6 +153,27 @@ nav button.active { box-shadow: inset 0 -2px #d8b36a; }
 #mail-list li { display: flex; align-items: center; gap: 4px; height: 30px; border-bottom: 1px solid #ffffff1a; font-size: 10px; }
 #mail-list .line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #mail-open { flex: none; align-self: center; border-color: transparent; background: transparent; color: #d8b36a; font-size: 10px; padding: 1px 10px; }
+#mail-list li[data-id] { cursor: pointer; }
+#mail-list li[data-id]:hover, #mail-list li[data-id]:focus-visible { background: #ffffff10; }
+.mail-actions { display: flex; justify-content: center; gap: 4px; flex: none; }
+#mail-markall { font-size: 10px; padding: 1px 8px; }
+#mail-status { font-size: 10px; text-align: center; min-height: 0; flex: none; }
+#mail-status:empty { display: none; }
+/* Pop-up di dalam panel Gmail */
+.overlay { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 6px; background: #111318; }
+.overlay[hidden] { display: none !important; }
+#mail-reader header { display: flex; align-items: flex-start; gap: 6px; flex: none; }
+#reader-subject { flex: 1; min-width: 0; font-size: 12px; line-height: 15px; overflow-wrap: anywhere; max-height: 30px; overflow: hidden; }
+#reader-close { width: 24px; height: 22px; padding: 0; flex: none; }
+#reader-meta { font-size: 10px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#reader-meta b { color: #e0e2e8; font-weight: 600; }
+#reader-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px; border-radius: 6px; background: #ffffff0d; color-scheme: dark;
+  font: 11px/1.45 "Segoe UI Variable", "Segoe UI", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#mail-reader .row { flex: none; align-items: center; gap: 4px; }
+#mail-reader .row button { font-size: 10px; padding: 1px 8px; }
+#reader-status { font-size: 10px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mail-confirm { justify-content: center; align-items: center; text-align: center; background: #111318f5; }
+#confirm-text { font-size: 12px; max-width: 240px; }
 .tag { flex: none; font-size: 10px; font-weight: 700; line-height: 13px; border-radius: 7px; padding: 0 4px; background: #d8b36a; color: #15120a; }
 .tag.spam { background: #d64545; color: #fff; }
 

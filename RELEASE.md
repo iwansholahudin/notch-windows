@@ -2,7 +2,73 @@
 
 Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build final
+## Build kandidat: pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 (7 Des 2026), menunggu QA
+
+| | |
+|---|---|
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 10:18, 123.183.606 byte) |
+| SHA256 | `4350409ec59c1b539b1f511086e3054d89cde5338739363d24a81063aad71e8b` |
+| Kandidat sebelum perbaikan review | `dist\arsip-kandidat-0820\` (SHA256 `e666dace…6e315f5`, tidak dirilis) |
+| Build N13 (`dd8624c`) | `dist\arsip-n13-0813\` (SHA256 `59b713b2…dada165`) |
+
+Status: **di-commit lokal, belum dipasang, belum di-push.** Instalasi pengguna dan `gmail.dat` tidak disentuh.
+
+Perubahan:
+
+- Panel salat: garis melengkung baru sesuai `design/README.md` (stabilo `#B6FF3B` dengan glow, tergambar 600 ms saat dibuka, transisi 350 ms, tanda berikutnya berdenyut 1,8 s, tanpa gerak bila reduced-motion). Latar `kaaba-bright-bg.png` dengan scrim lokal: atas 40%, tengah 15%, bawah 53% (dinaikkan dari 36% supaya label waktu salat tetap kontras ≥ 4.5:1).
+- Gmail: klik subjek membuka pop-up teks polos di notch (OTP tetap tersamar sampai "Tampilkan kode").
+- **Tandai dibaca (opt-in, N14):** login bawaan tetap `gmail.readonly`. `gmail.modify` baru diminta (incremental auth) saat pengguna mencentang ⚙ → Gmail → **Tandai dibaca**, dengan teks: izin itu juga memungkinkan mengirim email dan memindahkan email ke Sampah. Setelah aktif: tombol **Tandai semua dibaca** (dengan konfirmasi) dan opsi "Tandai email dibaca saat dibuka". Endpoint tulis tetap hanya `batchModify` `removeLabelIds: ["UNREAD"]`. Pengguna lama tidak perlu menghubungkan ulang.
+- Tautan keluar dibuka di Google Chrome bila terpasang, selain itu di browser bawaan. Tautan Gmail memakai akun yang terhubung (`authuser=<alamat>`, N17).
+- N15: pengurai HTML email linear (potong 50 KB, blok style/script/head/komentar dibuang dengan `indexOf`, pola tag `[^<>]`). Pola 200 KB yang dulu memakan 9–39 detik kini < 100 ms.
+- N16: `harden-acl.ps1` hanya mengubah ACL (termasuk `icacls /reset /T`) bila nama folder instalasi persis "Notch Windows". Folder lain dilewati (kode 11) dan installer menampilkan peringatan.
+- Hook uji (`NOTCH_TEST_GOOGLE`, `NOTCH_TEST_BROWSER_LOG`, `NOTCH_TEST_HELPER`, `NOTCH_TEST_INSTALL_DIR`) lewat `src/main/testhooks.js`: mati bila dimuat dari `app.asar`, tanpa folder uji, atau bila folder uji = `%APPDATA%\NotchWindows`. Google tiruan hanya `http://127.0.0.1:<port>`.
+
+### Izin Gmail dan keadaan galat
+
+| Keadaan | Yang terlihat pengguna | Fitur |
+|---|---|---|
+| Bawaan (baru atau lama), hanya `gmail.readonly` | Normal; tidak ada peringatan. Tombol Tandai semua tidak ada | Baca, hitungan, pop-up |
+| Mencentang Tandai dibaca | Status: "Berikan izin di browser (maks. 2 menit)…" lalu layar izin Google di Chrome | — |
+| Izin `gmail.modify` diberikan | "Tandai dibaca aktif." Tombol Tandai semua muncul | + Tandai dibaca |
+| Persetujuan parsial (`gmail.modify` tidak dicentang) | "Izin "Tandai dibaca" tidak diberikan. Gmail tetap hanya dibaca." Centang kembali kosong | Tetap hanya baca |
+| Izin baca pun tidak dicentang | "Izin membaca Gmail tidak diberikan". Token baru tidak disimpan | Koneksi lama tetap |
+| Login dibatalkan / 2 menit habis | "Login dibatalkan" / "Waktu login habis" | Koneksi lama tetap |
+| Fitur dinyalakan tetapi izin hilang (mis. dicabut di akun Google; terlihat saat refresh token) | Tab Gmail: "Izin "Tandai dibaca" tidak ada; Gmail hanya dibaca. Nyalakan lagi di ⚙." | Tetap hanya baca |
+| Google menolak tulis (HTTP 403) | Tandai semua: "Google menolak menandai dibaca: izin "Tandai dibaca" tidak ada". Pop-up tetap terbuka tanpa "Ditandai dibaca" | Membaca tetap jalan |
+| Mematikan centang | "Tandai dibaca mati. Izin di Google tetap ada sampai Anda Keluar dari Gmail." | Hanya baca |
+| Keluar dari Gmail | Token dicabut; Tandai dibaca ikut mati | — |
+| Konfirmasi Tandai semua > 2 menit atau token salah | "Konfirmasi kedaluwarsa, ulangi" | Tidak ada yang ditandai |
+| Sesi berakhir (`invalid_grant`) | Pill: "Gmail perlu dihubungkan ulang" (seperti sebelumnya) | Semua Gmail berhenti sampai dihubungkan ulang |
+
+### Hasil uji build kandidat
+
+| Uji | Hasil |
+|---|---|
+| `npm test` (unit: `gmail-modify`, `review-fixes` (N15, hook), `browser`, `integrity` (N16), dan lainnya) | 104/104 lulus |
+| `npm run e2e` (mode dev; `scripts/e2e-mail.js`: Google tiruan, login hanya baca, opt-in parsial dan disetujui, pop-up, OTP, Tandai semua, matikan/keluar, Chrome, authuser, URL, garis salat, kontras) | 181/181 lulus |
+| `npm run e2e:media` | 15/15 lulus |
+| `npm run e2e:packaged` ×3 (paket rilis: garis salat, kontras, hook uji diabaikan) | 45/45 lulus ×3 |
+| `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` ×3 | 185/185 lulus ×3 (termasuk fuse dan penolakan port debug di exe rilis) |
+| `npm audit --omit=dev` | 0 temuan |
+
+### Batasan dan belum teruji
+
+- **Belum teruji dengan Google asli**: login hanya-baca, incremental auth `gmail.modify`, persetujuan parsial, Tandai dibaca, dan `authuser` hanya diuji dengan Google tiruan lokal (`scripts/fake-google.js`). Perlu: pemilik akun menambah `gmail.modify` di Google Cloud → Data Access, lalu mencentang Tandai dibaca. Bila scope itu belum ditambahkan di Data Access, perilaku layar izin Google belum diketahui.
+- **Paket rilis tidak menguji Gmail dan Chrome**: hook uji sengaja mati di `app.asar`, jadi alur Gmail/Chrome hanya diuji di mode dev (kode sumber sama). Paket rilis menguji bahwa hook diabaikan.
+- **Chrome asli tidak dibuka saat uji**: pemilihan Chrome dan argumen `--` + URL diuji; peluncuran sungguhan dicatat alih-alih dijalankan. Fallback `shell.openExternal` hanya diuji unit.
+- Hook `test-input.json` (posisi kursor, layar penuh, pemberitahuan tiruan) masih aktif di salinan paket yang exe-nya dinamai `electron.exe` dengan `NOTCH_DATA_DIR`, karena `e2e:packaged` memakainya. Hook ini tidak mengirim data ke luar dan mati bila folder uji = data pengguna.
+- Mematikan Tandai dibaca tidak mencabut izin `gmail.modify` di Google (Google tidak mendukung pencabutan sebagian); pencabutan lewat Keluar dari Gmail.
+- Akun Google Workspace bisa memblokir `gmail.modify` lewat kebijakan admin.
+- Pop-up memotong isi di 20.000 karakter (HTML di 50 KB). Lampiran tidak ditampilkan. Email yang ditandai dibaca hilang dari daftar (daftar hanya email belum dibaca).
+- Kontras teks diukur otomatis (latar + scrim di kanvas); belum dicek visual oleh desainer. Scrim bawah 53%, bukan 36%.
+- N16: folder yang dipilih pengguna dengan nama lain (mis. `D:\Apps`) tidak diperketat sama sekali; hanya peringatan installer dan peringatan ACL di notch.
+- Belum diuji: upgrade dari build terpasang ke build ini (sesuai instruksi, belum dipasang), wizard non-senyap (termasuk tampilan peringatan N16), layar DPI selain 100/125/150%.
+
+### Aman untuk review?
+
+Ya, untuk review ulang Security dan uji QA. Fokus: N14 (`src/main/gmail.js` login/scope, `src/main/main.js` `gmail:enableMarkRead`, teks izin di `index.html`), N15 (`src/main/otp.js` `dropBlocks`/`stripHtml`), N16 (`build/harden-acl.ps1`, `build/installer.nsh`), N17 (`mailUrl`), dan `src/main/testhooks.js`. `design/kaaba-bright-bg.png`, `design/README.md`, dan `design/mockup.html` milik Desainer dan tidak ikut commit ini.
+
+## Build final sebelumnya (`c58f022`, yang terpasang)
 
 | | |
 |---|---|
@@ -141,7 +207,7 @@ Nama entri registry: `id.notchwindows.app` di `HKCU\Software\Microsoft\Windows\C
 
 ## Setup Client ID Gmail
 
-Ikuti bagian **Setup Gmail** di [README.md](README.md#setup-gmail-sekali-saja-dilakukan-pemilik-akun): buat project Google Cloud, aktifkan Gmail API, tambahkan akun sebagai *Test user*, pilih scope `gmail.readonly`, buat client **Desktop app**, lalu tempel Client ID dan Client Secret di ⚙ → *Gmail* → **Simpan** → **Hubungkan**.
+Ikuti bagian **Setup Gmail** di [README.md](README.md#setup-gmail-sekali-saja-dilakukan-pemilik-akun): buat project Google Cloud, aktifkan Gmail API, tambahkan akun sebagai *Test user*, pilih scope `gmail.readonly` (tambah `gmail.modify` hanya untuk fitur Tandai dibaca), buat client **Desktop app**, lalu tempel Client ID dan Client Secret di ⚙ → *Gmail* → **Simpan** → **Hubungkan**.
 
 Jangan kirim Client Secret lewat chat atau file teks.
 

@@ -12,12 +12,15 @@ const { settingsStore, migrateSettings, notesStore, encryptedFile } = require('.
 const { createGmail, GmailError } = require('./gmail');
 const { createMedia, createDisabledMedia } = require('./media');
 const integrity = require('./integrity');
+const { createBrowser } = require('./browser');
+const { testHooks } = require('./testhooks');
 const helperHash = require('./helperHash.json');
 const { createAutohide, triggerZone, inside } = require('./autohide');
 
 const APP_ID = 'id.notchwindows.app';
 // alert = pill yang membesar sebentar untuk pemberitahuan.
-const SIZE = { pill: { width: 160, height: 30 }, alert: { width: 300, height: 40 }, open: { width: 300, height: 225 } };
+// reader = panel melebar sementara untuk pop-up email.
+const SIZE = { pill: { width: 160, height: 30 }, alert: { width: 300, height: 40 }, open: { width: 300, height: 225 }, reader: { width: 380, height: 330 } };
 const PRAYER_ALERT_TTL = 10 * 60 * 1000; // pemberitahuan salat yang tertahan (layar penuh) basi setelah ini
 const MAIL_ALERT_TTL = 30 * 60 * 1000;
 const CURSOR_POLL_MS = 60;
@@ -27,6 +30,9 @@ const root = path.join(__dirname, '..', '..');
 
 // NOTCH_DATA_DIR hanya untuk pengujian mode dev; build rilis mengabaikannya.
 const testDataDir = app.isPackaged ? null : process.env.NOTCH_DATA_DIR;
+// Dimuat dari app.asar (paket rilis atau salinannya): hook uji di bawah tidak pernah aktif.
+const fromAsar = /[\\/]app\.asar[\\/]/.test(__dirname);
+const hooks = testHooks({ fromAsar, testDataDir, env: process.env, realDataDir: path.join(app.getPath('appData'), 'NotchWindows') });
 // Skrip uji menandai dirinya (NOTCH_E2E): tanpa folder data uji, berhenti sebelum menyentuh data pengguna.
 if (!app.isPackaged && process.env.NOTCH_E2E && !testDataDir) app.exit(3);
 app.setPath('userData', testDataDir || path.join(app.getPath('appData'), 'NotchWindows'));
@@ -37,6 +43,8 @@ let tray;
 let settings;
 let notes;
 let gmail;
+let browser;
+let reader = false; // pop-up email terbuka: panel melebar
 let media;
 let mode = 'hidden'; // 'pill' | 'open' | 'hidden'
 let ready = false;
@@ -83,13 +91,13 @@ function send(channel, value) {
 // Menempel di tepi atas area kerja monitor utama, di tengah.
 function bounds(forMode) {
   const area = screen.getPrimaryDisplay().workArea;
-  const size = forMode === 'open' ? SIZE.open : alertShown ? SIZE.alert : SIZE.pill;
+  const size = forMode === 'open' ? (reader ? SIZE.reader : SIZE.open) : alertShown ? SIZE.alert : SIZE.pill;
   return { x: Math.round(area.x + (area.width - size.width) / 2), y: area.y, ...size };
 }
 
 function windowState(extra) {
   const a = alertShown;
-  return { mode, pinned, openId, alert: a ? { id: a.id, kind: a.kind, text: a.text, tab: a.tab } : null, badge: badge.text, ...extra };
+  return { mode, pinned, openId, reader, alert: a ? { id: a.id, kind: a.kind, text: a.text, tab: a.tab } : null, badge: badge.text, ...extra };
 }
 
 // Windows tidak mengizinkan jendela setinggi 30 px (minimum sekitar 38 px), jadi saat pill
@@ -162,6 +170,7 @@ function setMode(value, extra) {
   }
   mode = value;
   if (mode !== 'pill') releaseAlert();
+  if (mode !== 'open') reader = false;
   if (mode !== 'open') editing = false;
   if (mode === 'hidden') {
     send('window', windowState(extra));
@@ -383,8 +392,16 @@ async function refreshLocation() {
 
 // ---------- Gmail ----------
 
+// "Tandai dibaca" (opt-in, N14): aktif hanya bila pengguna menyalakannya DAN token memuat gmail.modify.
+function markReadState() {
+  const s = settings.get();
+  const granted = gmail.status().modify;
+  const enabled = s.gmailMarkRead === true;
+  return { enabled, granted, active: enabled && granted, onOpen: s.gmailMarkOnOpen !== false };
+}
+
 function gmailView() {
-  return { ...gmail.status(), ...gmailState };
+  return { ...gmail.status(), ...gmailState, markRead: markReadState() };
 }
 
 function publishGmail() {
@@ -424,10 +441,21 @@ async function pollGmail() {
   publishGmail();
 }
 
+// "Tandai semua dibaca" dua langkah: hitung dulu (untuk konfirmasi), lalu tandai PERSIS id yang dihitung.
+let pendingMarkAll = null; // { token, ids, expires }
+const MARK_ALL_TTL = 2 * 60 * 1000;
+// Tautan Gmail untuk akun yang terhubung (authuser=<alamat>, N17); tanpa alamat: akun pertama di browser.
+function mailUrl(id) {
+  const email = gmail.account();
+  const base = email ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(email)}` : 'https://mail.google.com/mail/u/0/';
+  return `${base}#inbox${id ? `/${id}` : ''}`;
+}
+
 function resetGmail() {
   gmailGeneration++;
   mailBaseline = null;
   reauthNotified = false;
+  pendingMarkAll = null;
   badge.clear();
   for (const tab of ['mail', 'settings']) if (alertQueue.seen(tab)) alertShown = null;
   publishAlert();
@@ -469,14 +497,13 @@ function settingsView() {
 // ---------- Keutuhan instalasi ----------
 
 // Kode berjalan dari app.asar (paket rilis, juga salinan uji yang exe-nya dinamai electron.exe).
-const fromAsar = /[\\/]app\.asar[\\/]/.test(__dirname);
 
 // MediaHelper.ps1 hanya dijalankan bila SHA256-nya sama dengan yang dibakukan saat build.
 // Yang dijalankan adalah salinan isi yang sudah diperiksa (di folder data pengguna), bukan berkas asli.
 function startMedia() {
   const onState = (state) => send('media', state);
   let source = fromAsar ? path.join(process.resourcesPath, 'MediaHelper.ps1') : path.join(root, 'native', 'MediaHelper.ps1');
-  if (testDataDir && process.env.NOTCH_TEST_HELPER) source = process.env.NOTCH_TEST_HELPER; // hanya uji mode dev
+  if (hooks.helper) source = hooks.helper; // hanya uji mode dev (tetap harus lolos cek hash)
   const verified = integrity.verifyHelper(source, helperHash.sha256);
   let helperPath = null;
   if (verified.ok) {
@@ -500,7 +527,7 @@ function startMedia() {
 async function checkInstall() {
   if (process.platform !== 'win32') return;
   let dir = path.dirname(process.execPath);
-  if (testDataDir && process.env.NOTCH_TEST_INSTALL_DIR) dir = process.env.NOTCH_TEST_INSTALL_DIR; // hanya uji mode dev
+  if (hooks.installDir) dir = hooks.installDir; // hanya uji mode dev
   const result = await integrity.checkInstallAcl(dir, path.basename(process.execPath));
   security = { ...security, aclChecked: !result.error, aclWritable: result.writable, aclNames: result.names, installDir: dir };
   if (result.writable) pushAlert({ key: 'acl', kind: 'warn', text: 'Folder aplikasi bisa diubah akun lain', tab: 'settings' });
@@ -626,18 +653,44 @@ function registerIpc() {
     await gmail.setClient(id, text(clientSecret, 200).trim());
     publishGmail();
   });
-  handle('gmail:login', async () => {
+  // Hubungkan: hanya gmail.readonly, kecuali "Tandai dibaca" sudah dinyalakan (izin itu diminta lagi).
+  async function connect(modify) {
     loginBusy = true;
+    let result;
     try {
-      await gmail.login();
+      result = await gmail.login({ modify });
     } finally {
       loginBusy = false;
     }
     resetGmail();
     pollGmail();
+    return result;
+  }
+  handle('gmail:login', async () => {
+    await connect(settings.get().gmailMarkRead === true);
+  });
+  // Menyalakan "Tandai dibaca": minta gmail.modify lewat incremental auth. Ditolak/dicentang sebagian = tetap mati.
+  handle('gmail:enableMarkRead', async () => {
+    if (!gmail.status().connected) throw new Error('Hubungkan Gmail dulu');
+    const granted = gmail.status().modify || (await connect(true)).modify;
+    if (granted) settings.set({ gmailMarkRead: true });
+    publishGmail();
+    return { granted };
+  });
+  // Mematikan tidak mencabut izin di Google (hanya "Keluar dari Gmail" yang mencabut); aplikasi berhenti memakainya.
+  handle('gmail:disableMarkRead', () => {
+    settings.set({ gmailMarkRead: false });
+    pendingMarkAll = null;
+    publishGmail();
+  });
+  handle('gmail:setMarkOnOpen', (value) => {
+    if (typeof value !== 'boolean') throw new Error('Argumen tidak valid');
+    settings.set({ gmailMarkOnOpen: value });
+    publishGmail();
   });
   handle('gmail:logout', async () => {
     resetGmail();
+    settings.set({ gmailMarkRead: false }); // izin dicabut bersama token
     const result = await gmail.logout();
     publishGmail();
     return result;
@@ -645,7 +698,51 @@ function registerIpc() {
   handle('gmail:refresh', () => {
     pollGmail();
   });
-  handle('gmail:open', () => shell.openExternal('https://mail.google.com/mail/u/0/#inbox'));
+  // Buka Gmail (atau satu email) di Chrome bila ada; id divalidasi sebelum masuk URL.
+  handle('gmail:open', (id) => {
+    if (id !== undefined && id !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(String(id))) throw new Error('Email tidak valid');
+    return browser.open(mailUrl(id ? String(id) : ''));
+  });
+  // Pop-up email: teks polos, OTP disamarkan; reveal=true hanya dari klik "Tampilkan kode".
+  handle('gmail:read', async (id, reveal) => {
+    if (!gmail.status().connected) throw new Error('Gmail belum terhubung');
+    const message = await gmail.read(text(id, 64), { reveal: reveal === true });
+    let marked = false;
+    const mark = markReadState();
+    if (reveal !== true && message.unread && mark.active && mark.onOpen) {
+      try {
+        marked = (await gmail.markRead([message.id])) === 1;
+      } catch {
+        marked = false; // gagal menandai tidak menghalangi membaca
+      }
+      if (marked) pollGmail();
+    }
+    return { ...message, marked };
+  });
+  handle('gmail:prepareMarkAll', async () => {
+    if (!gmail.status().connected) throw new Error('Gmail belum terhubung');
+    if (!markReadState().active) throw new Error('Nyalakan "Tandai dibaca" di ⚙ → Gmail dulu');
+    const ids = await gmail.unreadInboxIds();
+    pendingMarkAll = { token: require('node:crypto').randomBytes(16).toString('hex'), ids, expires: Date.now() + MARK_ALL_TTL };
+    return { count: ids.length, token: pendingMarkAll.token };
+  });
+  handle('gmail:markAll', async (token) => {
+    const pending = pendingMarkAll;
+    pendingMarkAll = null;
+    if (!pending || typeof token !== 'string' || token !== pending.token || Date.now() > pending.expires) throw new Error('Konfirmasi kedaluwarsa, ulangi');
+    if (!markReadState().active) throw new Error('Nyalakan "Tandai dibaca" di ⚙ → Gmail dulu');
+    const marked = await gmail.markRead(pending.ids);
+    pollGmail();
+    return { marked };
+  });
+  // Pop-up email: panel melebar sementara.
+  handle('window:reader', (value) => {
+    reader = value === true && mode === 'open';
+    if (mode === 'open') {
+      win.setBounds(bounds('open'));
+      send('window', windowState());
+    }
+  });
 }
 
 // ---------- Siklus hidup ----------
@@ -695,11 +792,20 @@ if (app.isPackaged && debugRequested) {
     // Perbarui path autostart bila aplikasi dipindah atau diperbarui.
     if (app.isPackaged && settings.get().autostart) app.setLoginItemSettings({ openAtLogin: true });
     notes = notesStore(dataFile('notes.dat'), safeStorage);
+    // Tautan keluar lewat Chrome bila terpasang. Hanya mode dev: catat alih-alih membuka (uji).
+    const browserLog = hooks.browserLog;
+    browser = createBrowser({
+      openExternal: (url) => shell.openExternal(url),
+      log: browserLog ? (entry) => fs.appendFileSync(browserLog, `${JSON.stringify(entry)}\n`) : null
+    });
+    // Hanya mode dev: Google tiruan (scripts/fake-google.js). Halaman login tetap accounts.google.com.
+    const fakeGoogle = hooks.google; // hanya http://127.0.0.1:<port>
     gmail = createGmail({
       store: encryptedFile(dataFile('gmail.dat'), safeStorage),
+      endpoints: fakeGoogle ? { token: `${fakeGoogle}/token`, revoke: `${fakeGoogle}/revoke`, api: `${fakeGoogle}/gmail/v1/users/me` } : undefined,
       openBrowser: (url) => {
         if (!url.startsWith('https://accounts.google.com/')) throw new Error('URL login tidak valid');
-        return shell.openExternal(url);
+        return browser.open(url);
       }
     });
     startMedia();

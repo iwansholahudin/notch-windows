@@ -283,7 +283,7 @@ test('pencabutan saat offline dilaporkan gagal tetapi gmail.dat tetap dihapus', 
   assert.deepEqual(await gmail.logout(), { revoked: false });
   assert.equal(store.read(null), null);
 });
-test('login: PKCE S256, state dicocokkan, loopback, scope readonly, logout mencabut', async () => {
+test('login: PKCE S256, state dicocokkan, loopback, scope bawaan gmail.readonly, logout mencabut', async () => {
   const seen = [];
   const store = memoryStore({ clientId: 'cid', clientSecret: 'sec' });
   let authUrl;
@@ -298,12 +298,14 @@ test('login: PKCE S256, state dicocokkan, loopback, scope readonly, logout menca
   });
   await gmail.login();
   assert.equal(authUrl.searchParams.get('scope'), SCOPE);
+  assert.equal(SCOPE, 'https://www.googleapis.com/auth/gmail.readonly');
   assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
   assert.match(authUrl.searchParams.get('redirect_uri'), /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
   const body = new URLSearchParams(seen[0].options.body);
   assert.ok(body.get('code_verifier').length >= 43);
   assert.equal(store.read().refreshToken, 'R');
-  assert.deepEqual(gmail.status(), { clientId: 'cid', hasSecret: true, connected: true });
+  // Google tiruan lama tidak mengirim "scope": dianggap hanya baca.
+  assert.deepEqual(gmail.status(), { clientId: 'cid', hasSecret: true, connected: true, modify: false });
   assert.deepEqual(await gmail.logout(), { revoked: true });
   assert.equal(store.read(null), null, 'gmail.dat harus terhapus');
   assert.ok(seen.some((r) => r.url.endsWith('/revoke')));

@@ -100,7 +100,7 @@ function maskCodes(text = '', otp = false) {
     .replace(STANDALONE, (code, offset, all) => {
       const before = all.slice(Math.max(0, offset - 8), offset);
       const money = MONEY_BEFORE.test(before) || MONEY_AFTER.test(all.slice(offset + code.length, offset + code.length + 12));
-      return money || isDateLike(code) || REFERENCE_BEFORE.test(all.slice(0, offset)) ? code : '••••';
+      return money || isDateLike(code) || REFERENCE_BEFORE.test(all.slice(Math.max(0, offset - 40), offset)) ? code : '••••';
     })
     // Huruf dan angka berselang (AB12CD); kata berekor angka seperti HEMAT50 dibiarkan.
     .replace(/\b(?=[A-Z0-9]*\d[A-Z0-9]*[A-Z])[A-Z0-9]{5,8}\b/g, '••••');
@@ -108,13 +108,62 @@ function maskCodes(text = '', otp = false) {
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
+// N15: HTML dari email bisa dibuat jahat supaya regex menjadi kuadratik dan membekukan proses utama.
+// Karena itu: dipotong dulu ke 50 KB, blok style/script/head/komentar dibuang dengan indexOf (linear), dan
+// pola tag tidak pernah melewati '<' berikutnya ([^<>]).
+const MAX_HTML = 50000;
+const DROP = [['<style', '</style'], ['<script', '</script'], ['<head', '</head'], ['<!--', '-->']];
+const NAME_END = /[\s/>]/;
+
+function dropBlocks(html) {
+  const lower = html.toLowerCase();
+  // Pembuka berikutnya untuk jenis k mulai dari posisi from; '<style' harus diakhiri batas nama tag (bukan '<styles').
+  const find = (k, from) => {
+    const open = DROP[k][0];
+    let at = lower.indexOf(open, from);
+    while (at !== -1 && k !== 3 && at + open.length < lower.length && !NAME_END.test(lower[at + open.length])) at = lower.indexOf(open, at + 1);
+    return at;
+  };
+  const next = DROP.map(() => -2); // -2 = belum dicari, -1 = tidak ada lagi
+  let out = '';
+  let i = 0;
+  while (i < html.length) {
+    let pick = -1;
+    for (let k = 0; k < DROP.length; k++) {
+      if (next[k] !== -1 && next[k] < i) next[k] = find(k, i);
+      if (next[k] !== -1 && (pick === -1 || next[k] < next[pick])) pick = k;
+    }
+    if (pick === -1) {
+      out += html.slice(i);
+      break;
+    }
+    const start = next[pick];
+    out += `${html.slice(i, start)} `;
+    const end = lower.indexOf(DROP[pick][1], start + DROP[pick][0].length);
+    if (end === -1) break; // tidak ditutup: sisanya dibuang
+    if (pick === 3) i = end + 3;
+    else {
+      const gt = lower.indexOf('>', end);
+      if (gt === -1) break;
+      i = gt + 1;
+    }
+  }
+  return out;
+}
+
 function stripHtml(html) {
-  return html
-    .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
+  return dropBlocks(String(html).slice(0, MAX_HTML))
     .replace(/<br\s*\/?>|<\/(?:p|div|tr|td|li|h[1-6]|table)>/gi, '\n')
-    .replace(/<[^>]*>/g, ' ')
+    // Tag format sebaris tidak memisahkan kata ("<b>Budi</b>," -> "Budi,"); tag lain jadi spasi.
+    .replace(/<\/?(?:a|b|i|u|s|em|strong|span|font|small|big|sup|sub|mark|abbr|code|label)\b[^<>]*>/gi, '')
+    .replace(/<[^<>]*>/g, ' ')
+    .replace(/<[^<>]*$/, '') // tag terpotong di ujung (batas 50 KB)
     .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (_, name) => ENTITIES[name.toLowerCase()])
+    // Entitas angka (&#39; &#x2019;); karakter kendali dan nilai di luar Unicode dibuang.
+    .replace(/&#(x[0-9a-f]{1,6}|\d{1,7});/gi, (_, code) => {
+      const n = code[0].toLowerCase() === 'x' ? parseInt(code.slice(1), 16) : Number(code);
+      return n >= 32 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : ' ';
+    })
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n[ \n]*/g, '\n');
 }

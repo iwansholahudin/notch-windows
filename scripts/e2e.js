@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { testEnv } = require('./testenv');
+const { runMailChecks } = require('./e2e-mail');
 const root = path.join(__dirname, '..');
 const release = process.argv[2];
 const { flipFuses, FuseVersion, FuseV1Options } = require(path.join(root, 'node_modules', '@electron', 'fuses'));
@@ -777,6 +778,8 @@ const check = (name, ok, detail = '') => {
       await sleep(2000);
     }
   }
+  // ---------- Gmail (pop-up, tandai dibaca, scope), Chrome, garis salat: Google tiruan ----------
+  await runMailChecks({ exe, args: [root], port: PORT, check, shots });
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(electronCopy, { recursive: true, force: true });
   if (release) {

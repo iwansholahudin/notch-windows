@@ -19,6 +19,9 @@ const CITIES = [
 function showView(name) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   if (name !== 'prayer') resetParallax();
+  // Pindah ke tab salat selagi panel terbuka: busur tergambar lagi dari kiri.
+  else if (mode === 'open' && !document.querySelector('#view-prayer.active.shown')) tickPrayer(true, true);
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('shown', v.id === `view-${name}` && mode === 'open'));
   document.querySelectorAll('nav [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   // Membuka tab menghapus lencana dan pemberitahuan tab itu (hanya bila memang ada).
   if (mode === 'open' && ['prayer', 'mail', 'music', 'settings'].includes(name) && (alertNow || badgeText)) api.alertSeen(name);
@@ -35,6 +38,8 @@ function drawPill() {
   const next = prayer && prayer.next;
   const value = alertNow ? alertNow.text : next ? `${next.name} ${duration(next.time - Date.now())}` : '—';
   if ($('pill-text').textContent !== value) $('pill-text').textContent = value;
+  // Teks panjang (mis. "Gmail perlu dihubungkan ulang untuk fitur baru") boleh dua baris, huruf 11 px.
+  $('pill-text').classList.toggle('long', Boolean(alertNow && alertNow.text.length > 34));
   if (alertNow) document.body.dataset.alert = alertNow.kind;
   else delete document.body.dataset.alert;
   $('pill-badge').hidden = !badgeText;
@@ -49,13 +54,23 @@ function onWindow(state) {
   // Timer hover yang tertunda dibuang setiap kali panel dibuka atau ditutup.
   if (state.mode !== mode) resetHover();
   if (state.mode !== 'open' && mode === 'open' && document.activeElement) document.activeElement.blur();
+  // Panel tertutup: pop-up email dan konfirmasi ikut ditutup (isi dan kode yang ditampilkan dibuang).
+  if (state.mode !== 'open' && mode === 'open') {
+    closeConfirm();
+    if (!$('mail-reader').hidden) {
+      readerSeq++;
+      readerId = null;
+      $('mail-reader').hidden = true;
+      clearReader();
+    }
+  }
   mode = state.mode;
   document.body.dataset.mode = mode;
   $('pin').setAttribute('aria-pressed', String(state.pinned));
   if (state.view) showView(state.view);
   if (mode !== 'open') resetParallax();
   if (opening) {
-    tickPrayer(true);
+    tickPrayer(true, document.querySelector('#view-prayer.active') !== null);
     tickMedia();
     // Lapor setelah animasi buka benar-benar selesai (langsung bila animasi dimatikan).
     const id = state.openId;
@@ -166,44 +181,55 @@ function node(tag, attrs, text) {
   return el;
 }
 
-// Busur 232x40, lima tanda berjarak 56px (sejajar dengan label nama lengkap di bawahnya);
-// penanda waktu sekarang diinterpolasi di antara dua waktu salat yang mengapitnya.
-const P0 = { x: 4, y: 36 };
-const P1 = { x: 116, y: -20 };
-const P2 = { x: 228, y: 36 };
-// x(t) linear, jadi t sebanding dengan posisi mendatar.
-const point = (t) => ({
-  x: (1 - t) ** 2 * P0.x + 2 * (1 - t) * t * P1.x + t ** 2 * P2.x,
-  y: (1 - t) ** 2 * P0.y + 2 * (1 - t) * t * P1.y + t ** 2 * P2.y
-});
+// Busur 232x40 (design/README.md "Prayer timeline"), lima tanda berjarak 56px sejajar label di bawahnya.
+// Elemen SVG dibuat sekali lalu diperbarui, supaya pergantian waktu bisa bertransisi halus.
+// Bagian yang sudah lewat: stabilo hijau berpendar; dibuka = tergambar dari kiri (kecuali reduced-motion).
+const { point, position, lengthAt, markStates } = window.arcMath;
+const arc = {};
 
-function position(ms, prayers) {
-  if (ms <= prayers[0].time) return 0;
-  for (let i = 1; i < prayers.length; i++) {
-    const from = prayers[i - 1].time;
-    if (ms <= prayers[i].time) return (i - 1 + (ms - from) / (prayers[i].time - from)) / (prayers.length - 1);
-  }
-  return 1;
+function buildArc() {
+  arc.track = node('path', { d: arcMath.D, class: 'track' });
+  arc.done = node('path', { d: arcMath.D, class: 'done', pathLength: 1 });
+  arc.sunrise = node('circle', { r: 1.5, class: 'sunrise' });
+  arc.sunriseTitle = node('title', {});
+  arc.sunrise.append(arc.sunriseTitle);
+  arc.marks = [0, 1, 2, 3, 4].map((i) => {
+    const p = point(i / 4);
+    return node('circle', { cx: p.x, cy: p.y, r: 3, class: 'mark future' });
+  });
+  arc.now = node('circle', { r: 2.5, class: 'now' });
+  $('arc').replaceChildren(arc.track, arc.done, arc.sunrise, ...arc.marks, arc.now);
 }
 
-function drawArc(now) {
+function drawArc(now, reveal = false) {
+  if (!arc.done) buildArc();
   const list = prayer.today.filter((p) => p.key !== 'sunrise');
   const sunrise = prayer.today.find((p) => p.key === 'sunrise');
-  const parts = [node('path', { d: `M${P0.x} ${P0.y} Q${P1.x} ${P1.y} ${P2.x} ${P2.y}`, class: 'track' })];
   const t = position(now, list);
-  const mid = { x: P0.x + (P1.x - P0.x) * t, y: P0.y + (P1.y - P0.y) * t };
+  const dash = `${lengthAt(t).toFixed(4)} 1`;
   const here = point(t);
-  parts.push(node('path', { d: `M${P0.x} ${P0.y} Q${mid.x} ${mid.y} ${here.x} ${here.y}`, class: 'done' }));
-  list.forEach((item, i) => {
-    const p = point(i / (list.length - 1));
-    const isNext = prayer.next && prayer.next.time === item.time;
-    parts.push(node('line', { x1: p.x, x2: p.x, y1: p.y - 3, y2: p.y + 3, class: isNext ? 'tick next' : 'tick' }));
+  const animate = reveal && !still.matches;
+  arc.done.getAnimations().forEach((a) => a.cancel());
+  if (animate) {
+    // Tergambar dari kiri sampai posisi sekarang, 600 ms. Transisi CSS dimatikan sesaat supaya tidak bertumpuk.
+    arc.done.style.transition = 'none';
+    arc.done.style.strokeDasharray = dash;
+    arc.done.animate([{ strokeDasharray: '0 1' }, { strokeDasharray: dash }], { duration: 600, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    requestAnimationFrame(() => arc.done.style.removeProperty('transition'));
+  } else {
+    arc.done.style.strokeDasharray = dash; // transisi 350 ms ease-out lewat CSS
+  }
+  arc.done.dataset.progress = t.toFixed(4);
+  arc.now.style.cx = `${here.x.toFixed(2)}px`;
+  arc.now.style.cy = `${here.y.toFixed(2)}px`;
+  markStates(now, list, prayer.next && prayer.next.time).forEach((state, i) => {
+    const mark = arc.marks[i];
+    if (!mark.classList.contains(state)) mark.setAttribute('class', `mark ${state}`);
   });
   const rise = point(position(sunrise.time, list));
-  const dot = node('circle', { cx: rise.x, cy: rise.y, r: 1.5, class: 'sunrise' });
-  dot.append(node('title', {}, `Terbit ${timeText(sunrise.time)}`));
-  parts.push(dot, node('circle', { cx: here.x, cy: here.y, r: 4, class: 'now' }));
-  $('arc').replaceChildren(...parts);
+  arc.sunrise.setAttribute('cx', rise.x);
+  arc.sunrise.setAttribute('cy', rise.y);
+  arc.sunriseTitle.textContent = `Terbit ${timeText(sunrise.time)}`;
 
   $('times').replaceChildren(...list.map((item) => {
     const li = document.createElement('li');
@@ -224,7 +250,8 @@ function duration(ms) {
 }
 
 let lastDraw = 0;
-function tickPrayer(force) {
+// reveal: panel baru dibuka, busur tergambar dari kiri.
+function tickPrayer(force, reveal = false) {
   if (!prayer || !prayer.next) return;
   const now = Date.now();
   const left = duration(prayer.next.time - now);
@@ -233,7 +260,7 @@ function tickPrayer(force) {
   $('countdown').textContent = left;
   if (force || now - lastDraw > 15000) {
     lastDraw = now;
-    drawArc(now);
+    drawArc(now, reveal);
   }
 }
 
@@ -425,11 +452,118 @@ function mailItem(m) {
   if (m.spam) li.append(span('tag spam', 'SPAM'));
   if (m.otp) li.append(span('tag', 'OTP'));
   if (m.time) li.append(span('muted', timeText(m.time)));
+  if (m.id) {
+    li.dataset.id = m.id;
+    li.tabIndex = 0;
+    li.setAttribute('role', 'button');
+    li.addEventListener('click', () => openMail(m.id));
+    li.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openMail(m.id)));
+  }
   return li;
 }
 
+// ---------- Pop-up email ----------
+// Isi hanya lewat textContent (tidak ada HTML). Kode asli hanya dari klik "Tampilkan kode", dan dibuang saat ditutup.
+let readerId = null;
+let readerSeq = 0;
+
+function fillReader(m) {
+  $('reader-subject').textContent = m.subject;
+  $('reader-from').textContent = m.from;
+  $('reader-time').textContent = m.time ? new Date(m.time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  $('reader-body').textContent = m.body;
+  $('reader-reveal').hidden = !m.masked;
+  $('reader-reveal').textContent = m.revealed ? 'Sembunyikan kode' : 'Tampilkan kode';
+  $('reader-reveal').setAttribute('aria-pressed', String(Boolean(m.revealed)));
+}
+
+function clearReader() {
+  for (const id of ['reader-subject', 'reader-from', 'reader-time', 'reader-body', 'reader-status']) $(id).textContent = '';
+  $('reader-reveal').hidden = true;
+}
+
+async function openMail(id, reveal = false) {
+  const seq = ++readerSeq;
+  readerId = id;
+  if (!reveal) clearReader();
+  $('mail-reader').hidden = false;
+  $('reader-status').textContent = 'Memuat…';
+  if (!reveal) await api.reader(true);
+  try {
+    const m = await api.gmail.read(id, reveal);
+    if (seq !== readerSeq || readerId !== id) return;
+    fillReader(m);
+    $('reader-status').textContent = m.marked ? 'Ditandai dibaca' : '';
+    $('reader-body').scrollTop = 0;
+    $('reader-close').focus({ preventScroll: true });
+  } catch (e) {
+    if (seq === readerSeq) $('reader-status').textContent = errorText(e);
+  }
+}
+
+function closeReader() {
+  if ($('mail-reader').hidden) return false;
+  readerSeq++;
+  readerId = null;
+  $('mail-reader').hidden = true;
+  clearReader(); // kode yang ditampilkan ikut hilang
+  if (mode === 'open') api.reader(false);
+  return true;
+}
+
+$('reader-close').addEventListener('click', closeReader);
+$('reader-reveal').addEventListener('click', () => {
+  if (!readerId) return;
+  const revealed = $('reader-reveal').getAttribute('aria-pressed') === 'true';
+  openMail(readerId, !revealed);
+});
+$('reader-gmail').addEventListener('click', () => readerId && api.gmail.open(readerId).catch((e) => ($('reader-status').textContent = errorText(e))));
+
+// Tandai semua dibaca: konfirmasi dengan jumlah yang akan ditandai.
+let markToken = null;
+$('mail-markall').addEventListener('click', async () => {
+  $('mail-status').textContent = 'Menghitung…';
+  try {
+    const { count, token } = await api.gmail.prepareMarkAll();
+    if (!count) {
+      $('mail-status').textContent = 'Tidak ada email belum dibaca di Kotak Masuk';
+      return;
+    }
+    markToken = token;
+    $('confirm-text').textContent = `Tandai ${count} email sebagai dibaca?`;
+    $('mail-status').textContent = '';
+    $('mail-confirm').hidden = false;
+    $('confirm-no').focus({ preventScroll: true });
+  } catch (e) {
+    $('mail-status').textContent = errorText(e);
+  }
+});
+function closeConfirm() {
+  if ($('mail-confirm').hidden) return false;
+  $('mail-confirm').hidden = true;
+  markToken = null;
+  return true;
+}
+$('confirm-no').addEventListener('click', closeConfirm);
+$('confirm-yes').addEventListener('click', async () => {
+  const token = markToken;
+  closeConfirm();
+  $('mail-status').textContent = 'Menandai…';
+  try {
+    const { marked } = await api.gmail.markAll(token);
+    $('mail-status').textContent = `${marked} email ditandai dibaca`;
+  } catch (e) {
+    $('mail-status').textContent = errorText(e);
+  }
+});
+document.addEventListener('keydown', (e) => e.key === 'Escape' && (closeConfirm() || closeReader()));
+
+let markReadBusy = false;
+let lastGmail = null;
 function onGmail(g) {
+  lastGmail = g;
   const s = g.summary;
+  const mark = g.markRead || {};
   const spam = s ? s.spamOtpCount : 0;
   const count = s ? s.count + spam : 0; // badge tab = percakapan INBOX + OTP dari Spam
   $('mail-count').textContent = !g.connected
@@ -438,7 +572,15 @@ function onGmail(g) {
   $('mail-count').title = $('mail-count').textContent;
   $('mail-sub').textContent = !g.connected
     ? 'Buka ⚙ untuk memasukkan Client ID dan menghubungkan.'
-    : s ? `${s.otpCount} OTP · diperiksa ${timeText(s.checked)}` : '';
+    : mark.enabled && !mark.granted
+      ? 'Izin "Tandai dibaca" tidak ada; Gmail hanya dibaca. Nyalakan lagi di ⚙.'
+      : s ? `${s.otpCount} OTP · diperiksa ${timeText(s.checked)}` : '';
+  // Opt-in: tombol hanya ada bila "Tandai dibaca" aktif (dinyalakan dan izinnya diberikan).
+  $('mail-markall').hidden = !(g.connected && mark.active);
+  $('gmail-markread').checked = Boolean(g.connected && mark.active);
+  $('gmail-markread').disabled = !g.connected || markReadBusy;
+  $('gmail-mark-open').checked = mark.onOpen !== false;
+  $('gmail-mark-open').disabled = !(g.connected && mark.active);
   $('mail-error').hidden = !g.error;
   $('mail-error').textContent = g.error || '';
   $('mail-list').replaceChildren(...(s ? s.items.map(mailItem) : []));
@@ -486,6 +628,29 @@ $('gmail-logout').addEventListener('click', () => gmailAction('Memutuskan…', a
   return revoked ? 'Sudah keluar; data Gmail dihapus' : 'Token lokal dihapus, tetapi pencabutan di Google gagal. Cabut di myaccount.google.com/permissions.';
 }));
 $('mail-refresh').addEventListener('click', () => api.gmail.refresh());
+
+// "Tandai dibaca" (opt-in): mencentang meminta izin gmail.modify di browser; ditolak = tetap mati.
+$('gmail-markread').addEventListener('change', async () => {
+  const on = $('gmail-markread').checked;
+  markReadBusy = true;
+  $('gmail-markread').disabled = true;
+  $('markread-status').textContent = on ? 'Berikan izin di browser (maks. 2 menit)…' : '';
+  try {
+    if (on) {
+      const { granted } = await api.gmail.enableMarkRead();
+      $('markread-status').textContent = granted ? 'Tandai dibaca aktif.' : 'Izin "Tandai dibaca" tidak diberikan. Gmail tetap hanya dibaca.';
+    } else {
+      await api.gmail.disableMarkRead();
+      $('markread-status').textContent = 'Tandai dibaca mati. Izin di Google tetap ada sampai Anda Keluar dari Gmail.';
+    }
+  } catch (e) {
+    $('markread-status').textContent = errorText(e);
+  } finally {
+    markReadBusy = false;
+    if (lastGmail) onGmail(lastGmail);
+  }
+});
+$('gmail-mark-open').addEventListener('change', () => api.gmail.setMarkOnOpen($('gmail-mark-open').checked).catch((e) => ($('markread-status').textContent = errorText(e))));
 $('mail-open').addEventListener('click', () => api.gmail.open());
 
 // ---------- Pengaturan ----------

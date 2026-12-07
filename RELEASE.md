@@ -2,18 +2,14 @@
 
 Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build kandidat: pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5/#6/#7 (7 Des 2026), menunggu uji final
+## Build final (`1500d95`): pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5/#6/#7 (7 Des 2026)
 
 | | |
 |---|---|
 | File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 13:59, 123.183.771 byte) |
 | SHA256 | `f0f8ee20b34e23d955d484d933438f052f4a6cef9eeb43b74974abdd7a5cb3fc` |
-| Build sebelumnya (f2db0586, tidak diarsipkan: tertimpa build ini) | tidak tersedia di disk |
-| Build bd34767 (lolos QA dengan bug #6/#7) | `dist\arsip-kandidat-1212\` (SHA256 `9bf7a1e8…bb0c45`) |
-| Kandidat sebelum perbaikan review | `dist\arsip-kandidat-0820\` (SHA256 `e666dace…6e315f5`, tidak dirilis) |
-| Build N13 (`dd8624c`) | `dist\arsip-n13-0813\` (SHA256 `59b713b2…dada165`) |
 
-Status: **di-commit lokal, belum dipasang, belum di-push.** Instalasi pengguna dan `gmail.dat` tidak disentuh.
+Status: **lulus QA dan terpasang di komputer pengguna.** Arsip build lama sudah dihapus saat pembersihan; di `dist` hanya tersisa installer ini.
 
 Perubahan:
 
@@ -57,6 +53,8 @@ Perubahan:
 | `npm run e2e:packaged` ×3 (paket rilis: garis salat, kontras, hook uji diabaikan) | 45/45 lulus ×3 |
 | `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` ×3 | 194/194 lulus ×3 |
 | `npm audit --omit=dev` | 0 temuan |
+| QA pada aplikasi terpasang (upgrade senyap, `npm test` 108/108, pop-up, hover, Gmail, catatan) | Layak rilis ([QA-REPORT.md](QA-REPORT.md)) |
+| Review security | Lulus untuk `36096ad`; perubahan sesudahnya hanya UI pop-up, encoding teks, dan tes |
 
 ### Batasan dan belum teruji
 
@@ -69,13 +67,13 @@ Perubahan:
 - Pop-up memotong isi di 20.000 karakter (HTML di 50 KB). Lampiran tidak ditampilkan. Email yang ditandai dibaca hilang dari daftar (daftar hanya email belum dibaca).
 - Kontras teks diukur otomatis (latar + scrim di kanvas); belum dicek visual oleh desainer. Scrim bawah 53%, bukan 36%.
 - N16: folder yang dipilih pengguna dengan nama lain (mis. `D:\Apps`) tidak diperketat sama sekali; hanya peringatan installer dan peringatan ACL di notch.
-- Belum diuji: upgrade dari build terpasang ke build ini (sesuai instruksi, belum dipasang), wizard non-senyap (termasuk tampilan peringatan N16), layar DPI selain 100/125/150%.
+- Belum diuji: wizard non-senyap (termasuk tampilan peringatan N16), skala layar 100% dan 150% pada aplikasi terpasang, multi-monitor, restart Windows.
 
 ### Aman untuk review?
 
 Ya, untuk review ulang Security dan uji QA. Fokus: N14 (`src/main/gmail.js` login/scope, `src/main/main.js` `gmail:enableMarkRead`, teks izin di `index.html`), N15 (`src/main/otp.js` `dropBlocks`/`stripHtml`), N16 (`build/harden-acl.ps1`, `build/installer.nsh`), N17 (`mailUrl`), dan `src/main/testhooks.js`. `design/kaaba-bright-bg.png`, `design/README.md`, dan `design/mockup.html` milik Desainer dan tidak ikut commit ini.
 
-## Build final sebelumnya (`c58f022`, yang terpasang)
+## Build final sebelumnya (`c58f022`)
 
 | | |
 |---|---|

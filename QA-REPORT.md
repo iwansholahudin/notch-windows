@@ -499,3 +499,140 @@ Diuji 7 Des 2026 10:39–11:15 WIB. Satu layar 1920×1200, skala 125%. Input asl
 ### Keputusan
 - **LAYAK RILIS.** Semua butir yang diminta lulus dengan input asli. Tidak ada bug tingkat sedang atau tinggi. Data, token Gmail, dan setelan pengguna utuh.
 - Dua bug rendah (#4 dan #5) melanggar sebagian butir 6 ("tidak ada teks terpotong / konflik tampilan"). Keduanya tidak menyangkut data, keamanan, atau fungsi inti, dan masing-masing ada jalan keluarnya (Esc; tooltip daftar email menampilkan subjek lengkap). Bila pengguna menuntut butir 6 terpenuhi sepenuhnya, perbaiki #5 (dan sebaiknya #4) dulu, lalu jalankan regresi terarah singkat.
+
+## Regresi perbaikan #4/#5 (commit bd34767, installer SHA256 9BF7A1E8031F0FD0EEC483D86C83AD2999D451D2D8B697FC9FE7238E19BB0C45)
+
+Diuji 7 Des 2026 12:35–12:50 WIB. Kondisinya sama dengan uji sebelumnya: 1920×1200, skala 125%, kursor, klik, roda, dan Esc asli. Isi email asli tidak disalin ke laporan ini.
+
+### Pemasangan dan data
+- Hash installer cocok. Dipasang sebagai upgrade senyap (`/S`, exit 0) ke `%LOCALAPPDATA%\Programs\Notch Windows`, tanpa uninstall. `app.asar` dan exe identik dengan `dist\win-unpacked`.
+- `%APPDATA%\NotchWindows` dicadangkan (`backup-NotchWindows-20261207-124135` di folder agen QA). Sesudah upgrade ketiga berkas data identik dengan cadangan. Sampai akhir uji `gmail.dat` dan `notes.dat` tetap identik. `settings.dat` ditulis ulang saat aplikasi jalan (12:42:03). Nilainya diperiksa lewat UIA dan tidak berubah: Maghrib Off, empat waktu lain On, "Diam saat layar penuh" Off, "Tandai dibaca" Off, autostart On.
+
+### Tes otomatis
+| Perintah | Hasil |
+|---|---|
+| `npm test` | 106/106 |
+| `npm run e2e` (dev) | 188/188 |
+| `node scripts/e2e.js "dist\win-unpacked\Notch Windows.exe"` | 192/192 |
+| `npm run e2e:packaged` | 45/45 |
+
+### Hasil per butir
+| # | Butir | Hasil | Bukti |
+|---|---|---|---|
+| 1 | #4: ✕ tidak menciutkan panel selama kursor di area panel | LULUS | Skenario "kursor kembali ke panel setelah ✕" (2/2): panel tetap terbuka ≥5 dtk dan menciut 0,26 dtk setelah kursor keluar. Skenario "kursor tetap di posisi ✕", yang kini di luar panel 375 px (2/2): panel ditahan ±3 dtk (tenggang 2,5 dtk) lalu menciut. Esc (1/1): pop-up tertutup dan panel tetap terbuka ≥4 dtk. |
+| 2 | #5: subjek panjang membungkus, maks 4 baris, ada tooltip | LULUS, dengan bug #6 | Subjek ±110 karakter tampil lengkap dalam 3 baris. Tooltip menampilkan subjek lengkap (tangkapan layar desktop). Subjek 1 dan 2 baris tidak punya scrollbar. |
+| 3a | Hover membuka panel | LULUS | 10/10 dengan kursor asli. |
+| 3b | Garis salat stabilo dan latar Ka'bah | LULUS | 315 piksel stabilo dalam area garis (Subuh → Dzuhur → sekarang). Penanda Ashar berpendar. Ka'bah terang. |
+| 3c | "Buka Gmail" di Chrome | LULUS | Riwayat Chrome 12:46:11 mencatat `mail.google.com/mail/u/?authuser=<akun terhubung>#inbox` (transition 6). Judul tab "Inbox (79)". |
+| 3d | OTP tersamar | LULUS | Email OTP: kode "••••" dan ada tombol "Tampilkan kode". |
+| 3e | Adzan berhenti dengan Esc | LULUS | Peak 0,21–0,24, Esc asli, lalu 0 dalam ≤0,5 dtk (2/2). Teks status kosong. |
+| 3f | Notifikasi hanya di notch | LULUS | `wpndatabase.db`: toast Notch terakhir tetap 06:00 (build lama). Tidak ada toast baru, termasuk saat waktu Dzuhur nyata 11:47 dan email baru (77 → 79). |
+| 3g | Gmail tetap terhubung | LULUS | 79 belum dibaca dan 3 OTP, tanpa login ulang. Opt-in tidak dicentang dan akun tidak dihubungkan ulang. |
+| 3h | Catatan utuh | LULUS | `notes.dat` identik dan daftar berisi 1 catatan seperti sebelumnya. |
+| 3i | Tidak ada peringatan ACL/helper | LULUS | `#security-warn` tidak ada. |
+
+### Bug / temuan baru
+#### Bug #6 — Scrollbar ▲▼ muncul pada subjek 3 baris yang sebenarnya muat (rendah, kosmetik, baru dari perbaikan #5)
+- Langkah: buka email dengan subjek ±3 baris (skala 125%).
+- Hasil: di kanan subjek muncul scrollbar Windows dengan panah ▲▼ dan thumb hampir penuh. UIA ScrollPattern `#reader-subject` melaporkan VerticalViewSize 98,3%, artinya konten hanya ±1 px lebih tinggi dari kotaknya. Roda mouse tidak menggeser teks secara terlihat.
+- Harapan: tanpa scrollbar bila teks muat, dan scrollbar tipis hanya bila subjek lebih dari 4 baris.
+- Kemungkinan penyebab: `max-height: 60px` dengan `line-height: 15px`, ditambah pembulatan subpiksel di 125% (atau padding/descender). Saran: `max-height: calc(4 * 15px + 2px)`, atau `overflow-y: auto` dengan `scrollbar-width: thin`.
+
+#### Bug #7 — Teks rusak (mojibake) di `src/main/main.js` (rendah, regresi encoding dari commit ini)
+- `main.js` kini diawali BOM UTF-8. Empat baris yang diubah commit ini rusak encoding-nya, termasuk 2 pesan galat untuk pengguna: `Nyalakan "Tandai dibaca" di âš™ â†’ Gmail dulu` (seharusnya `⚙ →`), plus 2 komentar `âœ•`. Teks rusak ini ikut ke `app.asar` yang terpasang.
+- Kapan terlihat: hanya bila `prepareMarkAll`/`markAll` dipanggil saat "Tandai dibaca" mati, misalnya fitur dimatikan dari ⚙ saat dialog konfirmasi masih terbuka. Dalam pemakaian biasa tombolnya tersembunyi. Unit test dan e2e tidak memeriksa teks ini.
+- Saran: kembalikan teks `⚙ →` dan `✕`, simpan `main.js` sebagai UTF-8 tanpa BOM, dan tambahkan pemeriksaan "tidak ada `â`/`Ã` di src" ke unit test. Berkas lain di commit ini bersih (`design/README.md` dan `design/mockup.html` ber-BOM, tetapi teksnya tidak rusak).
+
+#### Temuan lama (bukan regresi): tahun 4 digit tersamar di email non-OTP yang memuat kata kunci
+- Email biasa (tanpa lencana OTP) yang memuat kata kunci OTP di badan email menampilkan tahun sebagai "••••" di daftar dan pop-up (mis. "31 Desember ••••", "© ••••"). Penyebabnya: `hide = otp || hasKeyword(...)` memakai mode samar ketat yang menyamarkan setiap angka ≥4 digit. Logika ini sudah ada sebelum bd34767. Pengguna bisa membuka teks aslinya lewat "Tampilkan kode". Disarankan memakai pengecualian `isDateLike` juga di mode ketat.
+
+### Tidak diuji
+- DPI 100% dan 150% (scrollbar #6 mungkin tidak muncul di skala lain), multi-monitor, dan restart Windows.
+- OAuth dan opt-in di Google asli (dilarang).
+- Subjek lebih dari 4 baris (tidak ada di kotak masuk), sehingga guliran subjek panjang hanya diuji e2e.
+
+### Keputusan
+- **LAYAK RILIS.** Bug #4 dan #5 sudah diperbaiki dan terbukti dengan input asli. Regresi cepat lulus semua. Data, token Gmail, dan setelan utuh. Semua tes otomatis lulus.
+- Bug #6 (kosmetik) dan #7 (teks rusak di jalur galat yang jarang) rendah dan tidak memblokir rilis. Keduanya perbaikan satu-dua baris. Saran: masukkan ke build ini sebelum push bila waktunya ada; kalau tidak, ke build berikutnya.
+
+## Regresi perbaikan #6/#7 (commit cd6b916, installer SHA256 F2DB0586C31DDFAEB757B3142B2D0977A7CFD5E6E9C7C5A843E7150B9F2536F6)
+
+Diuji 7 Des 2026 13:15–13:35 WIB. Layar 1920×1200, skala 125%, kursor, klik, roda, dan Esc asli. Isi email asli tidak disalin ke laporan ini.
+
+### Pemasangan dan data
+- Hash installer cocok. Upgrade senyap (`/S`, exit 0) ke `%LOCALAPPDATA%\Programs\Notch Windows` tanpa uninstall. `app.asar` dan exe identik dengan `dist\win-unpacked`.
+- Cadangan: `backup-NotchWindows-20261207-132337` (folder agen QA). Sesudah upgrade ketiga berkas data identik dengan cadangan. Di akhir uji `gmail.dat` dan `notes.dat` tetap identik; `settings.dat` ditulis ulang saat start, nilainya tetap (Maghrib Off, "Tandai dibaca" Off, autostart On, "Diam saat layar penuh" Off).
+
+### Tes otomatis
+`npm test` 108/108, `npm run e2e` 188/188, e2e exe rilis 192/192, `npm run e2e:packaged` 45/45.
+
+### Hasil per butir
+| # | Butir | Hasil | Bukti |
+|---|---|---|---|
+| 1 | #6: subjek 1–3 baris tanpa scrollbar | **GAGAL** (3 baris) | 8 email dibuka dengan klik asli: 7 email subjek 1–2 baris tanpa scrollbar; 1 email subjek 3 baris (110 karakter) masih menampilkan scrollbar ▲▼ (tangkapan layar; UIA VerticalViewSize 98,3%, sama seperti bd34767). |
+| 1b | Subjek lebih dari 4 baris punya scrollbar | LULUS (halaman uji) | Tidak ada email nyata sepanjang itu. Di halaman uji dengan `index.html` dan `style.css` build ini, 5 baris memunculkan scrollbar. |
+| 2 | #7: teks ⚙ → dan ✕ benar, asar bebas mojibake | LULUS | `asar-scan.js` pada `app.asar` terpasang: 69 berkas teks, 0 mojibake, 0 BOM di `src/`; `main.js` memuat "di ⚙ → Gmail dulu" 2 kali. Pesan galatnya sendiri tidak dipicu di UI (butuh opt-in). Tombol ✕ pop-up tampil benar. |
+| 3a | Hover membuka panel | LULUS | 20/20, ditambah 8/8 setelah panel menutup dengan pop-up masih terbuka. |
+| 3b | ✕ di pop-up tidak menutup panel | LULUS | 3/3: panel tetap terbuka ≥2,8 dtk dengan kursor di panel, pin tetap mati, menciut ≤0,8 dtk setelah keluar. Kursor diam di posisi ✕: ditahan ±3 dtk lalu menciut. Esc: panel tetap terbuka. |
+| 3c | Garis salat dan Ka'bah | LULUS | 353 piksel stabilo di area garis; penanda Ashar berpendar; Ka'bah terang. |
+| 3d | Buka Gmail di Chrome | LULUS | Riwayat Chrome 13:31:26: `mail.google.com/mail/u/?authuser=<akun terhubung>#inbox`; tab "Inbox (79)". |
+| 3e | OTP tersamar | LULUS | "••••" dengan tombol "Tampilkan kode". |
+| 3f | Adzan berhenti dengan Esc | LULUS | 3/3: peak 0,2 lalu 0 dalam ≤0,5 dtk. Dua percobaan awal tidak sah karena skrip mengklik posisi tombol sebelum gulir selesai (tidak ada sesi audio). |
+| 3g | Notifikasi hanya di notch | LULUS | `wpndatabase.db`: toast Notch terakhir 06:00 (build lama). |
+| 3h | Gmail tetap terhubung | LULUS | 79 belum dibaca, tanpa login ulang. |
+| 3i | Catatan utuh | LULUS | `notes.dat` identik; 1 catatan. |
+| 3j | Tidak ada peringatan ACL/helper | LULUS | `#security-warn` tidak ada. |
+
+### Bug #6 masih terbuka (rendah, kosmetik)
+- Saran saya di laporan sebelumnya (menaikkan `max-height`) **salah**: subjek 3 baris hanya ±45 px dan tidak menyentuh batas itu.
+- Penyebab: `line-height: 15px` pada huruf 12 px di skala 125% membuat isi melebihi kotak kurang dari 1 px. `scrollHeight` dan `clientHeight` sama-sama 45, jadi pemeriksaan berbasis angka itu tidak melihatnya; scrollbar terlihat dari `offsetWidth > clientWidth`.
+- Reproduksi tanpa email asli: `scripts\subject-harness2.js` (folder agen QA) dijalankan dengan Electron proyek. Hasil di skala 125%:
+
+| `#reader-subject` | 3 baris | 4 baris | 5 baris |
+|---|---|---|---|
+| sekarang (15px / 62px) | scrollbar | scrollbar | scrollbar |
+| `line-height: 16px; max-height: 64px` | tanpa | tanpa | scrollbar |
+
+- Perbaikan yang disarankan: `line-height: 16px; max-height: 64px` (teruji di halaman uji, belum di aplikasi). Unit test #6 yang mengunci `calc(4 * 15px + 2px)` perlu ikut diubah; e2e sebaiknya memeriksa `offsetWidth === clientWidth` untuk subjek 3–4 baris.
+
+### Catatan
+- Klik pada pill menyematkan panel (`renderer.js`, memang dirancang begitu). Ini menjelaskan pin yang "menyala sendiri" di uji 11:06 dan sekali di uji ini: klik skrip mengenai pill sebelum panel terbuka.
+- Satu percobaan ✕ di awal tidak sah karena panel tidak terbuka saat skrip mengklik; tidak terulang dalam 28 kali hover. Kemungkinan ada input lain di komputer pada saat itu.
+
+### Tidak diuji
+DPI 100% dan 150%, multi-monitor, restart Windows, OAuth/opt-in di Google asli.
+
+### Keputusan
+- **LAYAK RILIS.** #7 selesai dan regresi cepat lulus semua. **#6 belum selesai**, tetapi hanya kosmetik (teks tetap lengkap dan terbaca) dan tidak memburuk dibanding bd34767. Kalau #6 wajib bersih di rilis ini, perbaiki dulu (satu baris CSS) lalu cukup uji ulang butir 1.
+
+## Regresi perbaikan #6 (commit 1500d95, installer SHA256 F0F8EE20B34E23D955D484D933438F052F4A6CEF9EEB43B74974ABDD7A5CB3FC)
+
+Diuji 7 Des 2026 14:10–14:35 WIB. Layar 1920×1200, skala 125%, kursor, klik, roda, dan Esc asli. Isi email asli tidak disalin ke laporan ini.
+
+### Pemasangan dan data
+- Hash installer cocok. Upgrade senyap (`/S`, exit 0) ke `%LOCALAPPDATA%\Programs\Notch Windows` tanpa uninstall. `app.asar` identik dengan `dist\win-unpacked`.
+- Cadangan: `backup-NotchWindows-20261207-141814` (folder agen QA). Sesudah upgrade `gmail.dat` dan `notes.dat` identik dengan cadangan. Di akhir uji keduanya tetap identik.
+
+### Tes otomatis
+`npm test` 108/108.
+
+### Hasil per butir
+| # | Butir | Hasil | Bukti |
+|---|---|---|---|
+| 1 | #6: subjek 1–4 baris di pop-up tanpa scrollbar | LULUS (aplikasi terpasang: 1–2 baris; halaman uji: 1–4) | Di aplikasi terpasang, 8 email dibuka dengan klik asli: subjek 1–2 baris (22–37 karakter) dan 3 baris (60 karakter), tidak ada `vScroll`. Subjek 3–4 baris dari email nyata tidak ada di kotak masuk saat ini, sehingga dicek di halaman uji dengan HTML/CSS build ini: 1–4 baris tanpa scrollbar, 5 baris dengan scrollbar (sesuai rancangan). |
+| 2 | Hover membuka panel | LULUS | 5/5 dengan kursor asli, plus 20/20 pada pengujian sebelumnya. |
+| 3 | ✕ tidak menutup panel | LULUS | Pop-up dibuka, ✕ diklik: panel tetap terbuka ≈2,8 dtk dengan kursor di area panel, lalu menciut setelah kursor keluar. |
+| 4 | Gmail tetap terhubung | LULUS | Lencana 80 belum dibaca, tanpa login ulang. |
+| 5 | Catatan utuh | LULUS | `notes.dat` identik dengan cadangan. |
+| 6 | Tidak ada peringatan ACL/helper | LULUS | `#security-warn` tidak ada. |
+
+### Catatan
+- Skrip uji sempat gagal mendeteksi daftar email karena hover terlalu cepat setelah panel menutup; diperbaiki dengan jeda 1,5 dtk. Ini masalah alat uji, bukan aplikasi.
+- Tidak ada toast Windows baru (riwayat terakhir 06:00, build lama).
+
+### Tidak diuji
+- Subjek 3–4 baris dari email nyata (tidak ada di kotak masuk); diuji di halaman uji dengan CSS asli.
+- Skala 100%/150%, multi-monitor, restart Windows, login Google asli.
+
+### Keputusan
+- **LAYAK RILIS** untuk butir yang diminta (#6 lulus). Tidak ada bug baru.

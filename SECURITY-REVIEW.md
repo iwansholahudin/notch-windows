@@ -733,3 +733,38 @@ Commit: `c58f022` di `main` (belum di-push). Installer `dist\NotchWindows-Setup-
 - Isi installer (tidak ada 7z); fuse dibaca dari `dist\win-unpacked\Notch Windows.exe`.
 - Advisori Electron 45.x.
 - Uninstall (bagian Raffi).
+
+## Review runtime build c58f022 (instalasi di D:\)
+
+Build `c58f022` terpasang (upgrade Nadin) di `D:\OpenBot\Notch\Notch Windows` (per-user, entri uninstall `/currentuser`). ACL hanya dibaca, tidak diubah.
+
+**Keputusan: boleh push.** Kode commit bersih. Satu temuan **sedang** (N13) ada di lokasi instalasi pada mesin ini, bukan di kode. Perbaiki ACL/lokasi sebelum mesin ini dipakai sehari-hari, dan pertimbangkan perubahan konfigurasi installer untuk rilis.
+
+| No | Poin | Hasil | Bukti & Catatan |
+|----|------|-------|------------------|
+| 1 | ACL folder instalasi dan induknya | **Gagal → N13 (sedang)** | `D:\` memakai ACL bawaan root: `Authenticated Users` **Modify** (mewarisi ke subfolder/berkas), `Users` Read/Execute. `D:\OpenBot`, `D:\OpenBot\Notch`, folder aplikasi, `resources\`, `Notch Windows.exe`, `app.asar`, dan `MediaHelper.ps1` semuanya mewarisi **Modify untuk Authenticated Users**. Mesin ini punya dua akun lokal aktif lain (akun sandbox, anggota `Users`, otomatis Authenticated Users). |
+| 2 | Instalasi lama di `%LOCALAPPDATA%\Programs\Notch Windows` | **Lulus** | Folder sudah tidak ada. Entri `HKCU\...\Run` `id.notchwindows.app` menunjuk ke `D:\OpenBot\Notch\Notch Windows\Notch Windows.exe`; tidak ada entri HKLM Run, RunOnce, atau shortcut Startup. Hanya satu entri uninstall. Semua proses yang berjalan dari path D:\. |
+| 3a | Hash terpasang = dist | **Lulus** | `app.asar` `aea93bc0…` = dist; `Notch Windows.exe` `174e86e0…` = dist; `MediaHelper.ps1` `3a78f86e…` = `native/`. Installer `9d3761d5…` sesuai. |
+| 3b | Port debug ditolak | **Lulus** | Exe terpasang dengan `--remote-debugging-port=9333` dan `--remote-debugging-pipe`: exit **1**, port 9333 tidak pernah listen (guard berjalan sebelum kunci instance tunggal). Kontrol tanpa flag: exit 0 (instance kedua). Tidak ada port listen milik proses aplikasi. |
+| 3c | Tidak ada toast, pemberitahuan hanya teks | **Lulus (statis pada asar terpasang)** | Asar terpasang identik dengan asar dist yang sudah dipindai di "Review notifikasi notch": tidak ada `Notification`/toast, teks pemberitahuan konstan dirender lewat `textContent`. Tampilan visual tidak saya amati; QA Nadin lulus. |
+
+### N13 (sedang): folder instalasi bisa diubah semua akun terautentikasi
+
+**Risiko:** akun lain di mesin ini (termasuk akun sandbox) dapat mengganti `app.asar` (fuse `EnableEmbeddedAsarIntegrityValidation` mati, jadi asar palsu diterima), `MediaHelper.ps1` (dijalankan PowerShell oleh aplikasi), `Notch Windows.exe`, atau menaruh DLL di folder aplikasi. Kodenya lalu berjalan sebagai pengguna utama saat login (entri Run), dengan akses ke DPAPI dan token Gmail. Ini eskalasi antarakun, termasuk keluar dari sandbox. Penyerang dengan akun yang sama tidak bertambah kemampuannya (di `%LOCALAPPDATA%` pun ia bisa menulis).
+
+**Rekomendasi (tidak saya jalankan):**
+1. Paling sederhana: uninstall lalu pasang ulang ke lokasi bawaan `%LOCALAPPDATA%\Programs\Notch Windows` (ACL hanya user, SYSTEM, Administrators).
+2. Atau perketat ACL folder induk aplikasi, misalnya `D:\OpenBot\Notch`, dari PowerShell/CMD admin: putus pewarisan (`icacls "D:\OpenBot\Notch" /inheritance:r`), lalu beri `(OI)(CI)F` hanya untuk akun pengguna (pakai SID), `SYSTEM`, dan `Administrators`, plus `Users:(OI)(CI)RX` bila perlu. Periksa dulu apakah folder itu dipakai aplikasi lain.
+3. Untuk installer rilis (Naufal): pada mode per-user, set `nsis.allowToChangeInstallationDirectory: false`, atau tambahkan langkah di `build/installer.nsh` yang memperketat ACL direktori pilihan. Pertimbangkan juga fuse `EnableEmbeddedAsarIntegrityValidation` dan verifikasi hash `MediaHelper.ps1` sebelum dijalankan (pertahanan berlapis, tidak menutup penggantian exe/DLL).
+
+**Info:** renderer masih membawa `--allow-file-access-from-files` (bawaan Electron). Hak tambahan `file://` sudah dimatikan oleh fuse `GrantFileProtocolExtraPrivileges`, dan halaman dimuat lewat `app://`, jadi tidak ada perubahan risiko.
+
+### Efek samping uji
+
+- Satu instance kedua tanpa flag dijalankan sebagai kontrol. Akibatnya panel aplikasi yang berjalan terbuka (handler `second-instance` → `openPinned`). Aplikasi tidak ditutup dan tidak di-uninstall.
+
+### Belum dicek
+
+- Tampilan pemberitahuan dan klik ke tab secara visual (mengandalkan QA Nadin).
+- Riwayat notifikasi Windows (Action Center) untuk app id ini.
+- Advisori Electron 45.x dan uninstall (Raffi).

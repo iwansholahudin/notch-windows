@@ -145,6 +145,7 @@ Jangan kirim Client Secret lewat chat atau file teks.
 - Angka utama Gmail = thread belum dibaca di INBOX; bila tab kategori aktif, angka Gmail web bisa berbeda.
 - Penyamaran: email OTP disamarkan penuh (4+ angka, kode huruf+angka); email biasa hanya angka 6–8 digit berdiri sendiri dan kode bergaya OTP. Kode 4–5 digit pada email yang tidak dikenali sebagai OTP akan terlihat; nomor pesanan 6–8 digit tetap terbaca hanya bila langsung didahului `#`, No., Nomor, Order, Pesanan, Invoice, Resi, atau Tagihan.
 - Pill selalu tampil di tepi atas-tengah (30 px) dan menutupi bagian kecil title bar/tab browser di bawahnya; sembunyikan lewat tray bila mengganggu.
+- Bila diinstal di luar `%LOCALAPPDATA%`, pastikan folder tidak bisa ditulis akun lain (N13).
 - Adzan: berkas suara tidak ikut repo; build dari clone bersih tidak memuatnya sampai berkas ditaruh di `assets/adzan/`.
 - Deteksi layar penuh hanya untuk monitor utama, bergantung pada PowerShell (sama dengan panel Musik), dan bisa terlambat ±0,5 detik.
 - Deteksi layar penuh dengan game/video sungguhan belum diuji. Toast Windows sudah dihapus; semua pemberitahuan kini tampil di notch (lihat README).

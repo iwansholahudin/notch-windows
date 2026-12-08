@@ -673,3 +673,26 @@ Pemberitahuan OTP/email/salat asli dalam mode ringkas (hanya lewat tes otomatis)
 
 ### Koreksi laporan build 1500d95
 Di aplikasi terpasang yang terbukti tanpa scrollbar hanya subjek 1–2 baris (bukan 1–3); 3–4 baris diuji di halaman uji. Cek "tanpa peringatan ACL/helper" saat itu tidak sah (panel tertutup); kini sudah dicek benar untuk build ini.
+
+## Cek ulang perbaikan #8 dan #9 (commit c779fd8, installer SHA256 379A2C63…), 8 Des 2026
+
+**Keputusan: LAYAK RILIS.** #8 dan #9 beres. Tidak ada bug baru.
+
+| Uji | Hasil |
+|---|---|
+| npm test (PowerShell) | Lulus 119/119 (#9 beres) |
+| Upgrade senyap di atas instalasi pengguna | Lulus; app.asar dan exe identik dengan dist |
+| #8 klik tab di bawah pill lalu diam 1,5 dtk | Panel tidak terbuka |
+| #8 tahan klik di pill 1,5 dtk | Panel tidak terbuka |
+| #8 keluar lalu masuk lagi, diam | Panel terbuka 682 ms |
+| Klik tembus ke tab (Chrome maximized) | 12/12 dan 30/30 pada sesi sebelumnya |
+| Lintasan cepat kiri-kanan 8x | Panel tidak terbuka |
+| Hitung mundur terbaca di pill ringkas | Lulus (contoh: "Ashar 02:29:44") |
+| Chrome tidak maximized: pill normal, hover | Pill 200×38 tembus=false; panel terbuka 244 ms |
+| Setelan pengguna | Tidak berubah: Maghrib ON, Tandai dibaca ON, Ciutkan ON, data sama dengan cadangan |
+| Peringatan ACL/helper di tab Pengaturan | Tidak ada |
+| Gmail dan catatan | gmail.dat dan notes.dat identik dengan cadangan |
+
+Catatan: `npm test` dari bash gagal 1 tes ACL (`harden-acl`) karena `whoami` di PATH bash menunjuk ke versi lain yang menolak `/user`. Dari PowerShell lulus 119/119. Ini masalah lingkungan tes, bukan aplikasi.
+
+Belum teruji: pemberitahuan OTP/email/salat asli saat ringkas, DPI 100/150% manual, multi-monitor, restart Windows. Cadangan data uji dibuat dengan salinan parsial (folder cache terlalu panjang), tetapi berkas data (gmail.dat, notes.dat, settings.dat) ada di dalamnya.

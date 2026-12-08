@@ -1,6 +1,6 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build `1500d95` dan build mode ringkas `bb8f4e69` lulus QA; build perbaikan #8/#9 di bawah menunggu QA. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build terbaru (perbaikan #8/#9, commit `c779fd8`) layak rilis menurut QA dan sudah terpasang. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
 ## Build terbaru: perbaikan QA #8 dan #9 untuk mode ringkas (8 Des 2026)
 
@@ -9,7 +9,7 @@ Status: **build `1500d95` dan build mode ringkas `bb8f4e69` lulus QA; build perb
 | File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 12:30, 123.185.910 byte) |
 | SHA256 | `379a2c63ed2702e1d487a285075440c9e2e6ae9cb81fa0d9c6343802fed13988` |
 
-Status: **lulus uji developer; belum dipasang dan belum diuji QA.** Installer yang sekarang terpasang (`bb8f4e69…`) diarsipkan di `dist\arsip-kandidat-bb8f4e69\`.
+Status: **LAYAK RILIS (QA, lihat `QA-REPORT.md` "Cek ulang perbaikan #8 dan #9") dan terpasang di komputer pengguna sebagai upgrade.** Installer belum bertanda tangan digital, jadi Windows SmartScreen bisa memberi peringatan. Arsip installer lama sudah dihapus saat pembersihan.
 
 - #8: pada mode ringkas, tombol mouse yang ditekan di atas pill (klik, klik ditahan, atau seret masuk) membatalkan hitungan 600 ms. Hitungan baru mulai setelah kursor keluar dari pill lalu masuk lagi. Klik di luar pill tidak berpengaruh.
 - Cara deteksi: `MediaHelper.ps1` membaca `GetAsyncKeyState` hanya untuk tombol mouse (kiri, kanan, tengah), hanya selama mode ringkas, tiap ±20 ms. Tanpa hook global, tanpa membaca keyboard. Yang dikirim ke aplikasi hanya "ditekan / tidak".
@@ -23,10 +23,10 @@ Belum diuji: Chrome asli dengan build ini, reaksi antivirus/EDR di komputer lain
 
 | | |
 |---|---|
-| File | `dist\arsip-kandidat-bb8f4e69\` (8 Des 2026 11:40, 123.185.151 byte) |
+| File | tidak disimpan lagi (8 Des 2026 11:40, 123.185.151 byte) |
 | SHA256 | `bb8f4e6911b6f358863771df5c5c6a9c9f7250bf1e5384a51d91ea2d056314bb` |
 
-Status: **terpasang di komputer pengguna dan dinyatakan layak rilis oleh QA**, dengan dua temuan (#8, #9) yang diperbaiki pada build di atas.
+Status: **sempat terpasang dan dinyatakan layak rilis oleh QA**, dengan dua temuan (#8, #9) yang diperbaiki pada build di atas.
 
 Keluhan pengguna: "notch menghalangi tab pada saat saya buka chrome".
 
@@ -159,6 +159,8 @@ Rincian: [QA-REPORT.md](QA-REPORT.md) dan [SECURITY-REVIEW.md](SECURITY-REVIEW.m
 Belum diuji: penghapusan `gmail.dat` dan pencabutan token saat uninstall (waktu itu Gmail belum login); peringatan "izin akses Gmail BELUM dicabut" saat offline; wizard install dan uninstall lewat Settings; aplikasi benar-benar menyala setelah logout/login.
 
 ### Lokasi instalasi
+
+Pembaruan: aplikasi sudah dipindahkan kembali ke `%LOCALAPPDATA%\Programs\Notch Windows` (lokasi aktif sekarang). Catatan di bawah adalah riwayat saat build itu.
 
 Pada mesin uji, aplikasi terpasang di `D:\OpenBot\Notch\Notch Windows`, bukan folder bawaan. Installer ini per pengguna dan mengizinkan memilih folder; NSIS mengingat folder di `HKCU\Software\<GUID aplikasi>\InstallLocation`, jadi upgrade berikutnya memakai folder itu. Penyebabnya pemasangan manual ke D:\ (wizard atau `/D=`), bukan bug installer. Folder `%LOCALAPPDATA%\Programs\Notch Windows` sudah tidak ada. Entri autostart, pintasan, dan entri Installed apps mengarah ke lokasi D:\.
 

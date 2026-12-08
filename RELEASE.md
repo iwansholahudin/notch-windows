@@ -1,6 +1,6 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build review keamanan N18/N19 di bawah menunggu QA dan security. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build terbaru (perbaikan N18/N19, commit `0e4e7e4`) layak rilis menurut security dan QA, dan sudah terpasang. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
 ## Build terbaru: perbaikan review keamanan N18 dan N19 (8 Des 2026)
 
@@ -9,7 +9,9 @@ Status: **build review keamanan N18/N19 di bawah menunggu QA dan security. Belum
 | File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 12:53, 123.186.159 byte) |
 | SHA256 | `8e876f6652fcad2e444153aa68f6f4437e6b67255a9d4c9b62b4b10e862b8fd3` |
 
-Status: **lulus uji developer; belum dipasang oleh developer, belum diuji QA.** Installer build sebelumnya (`379a2c63…`) diarsipkan di `dist\arsip-kandidat-379a2c63\`.
+Status: **LAYAK RILIS menurut security (`SECURITY-REVIEW.md` "Review ulang N18–N19") dan QA (`QA-REPORT.md` "Gerbang QA mode ringkas tanpa baca tombol mouse"), terpasang di komputer pengguna sebagai upgrade.** Installer belum bertanda tangan digital, jadi Windows SmartScreen bisa memberi peringatan. Arsip installer lama sudah dihapus saat pembersihan.
+
+Catatan perilaku dari QA (minor, tidak menahan rilis): klik saat kursor masih bergerak di pill lalu berhenti di sana membuka panel (20/20); klik normal sesaat setelah tiba membuka panel tak sengaja 2 dari 160 kali.
 
 - N18: `GetAsyncKeyState` dan loop 20 ms dihapus. Helper memakai `GetLastInputInfo` (hanya waktu input terakhir) dan `GetPhysicalCursorPos`. Input yang tidak menggerakkan kursor (klik, tombol keyboard apa pun, roda) membatalkan hitungan 600 ms sampai kursor keluar dari pill lalu masuk lagi. Yang dikirim ke aplikasi hanya "ya, ada input".
 - N19: pemeriksaan input mati secara bawaan. Main mengirim `watch on` hanya selama pill ringkas ada di bawah kursor, dan `watch off` setelahnya. Setelan "Ciutkan" Off berarti tidak pernah diperiksa. Selama aktif, jeda antar pemeriksaan ±50 ms, dan berhenti setelah input pertama.
@@ -29,10 +31,10 @@ Belum diuji: Chrome asli, antivirus/EDR selain Defender di mesin ini, keyboard d
 
 | | |
 |---|---|
-| File | `dist\arsip-kandidat-379a2c63\` (8 Des 2026 12:30, 123.185.910 byte) |
+| File | tidak disimpan lagi (8 Des 2026 12:30, 123.185.910 byte) |
 | SHA256 | `379a2c63ed2702e1d487a285075440c9e2e6ae9cb81fa0d9c6343802fed13988` |
 
-Status: **dinyatakan layak rilis oleh QA (lihat `QA-REPORT.md` "Cek ulang perbaikan #8 dan #9") dan dipasang sebagai upgrade**; digantikan build di atas (temuan security N18/N19). Installer diarsipkan di `dist\arsip-kandidat-379a2c63\`.
+Status: **dinyatakan layak rilis oleh QA (lihat `QA-REPORT.md` "Cek ulang perbaikan #8 dan #9") dan dipasang sebagai upgrade**; digantikan build di atas (temuan security N18/N19).
 
 - #8: pada mode ringkas, tombol mouse yang ditekan di atas pill (klik, klik ditahan, atau seret masuk) membatalkan hitungan 600 ms. Hitungan baru mulai setelah kursor keluar dari pill lalu masuk lagi. Klik di luar pill tidak berpengaruh.
 - Cara deteksi: `MediaHelper.ps1` membaca `GetAsyncKeyState` hanya untuk tombol mouse (kiri, kanan, tengah), hanya selama mode ringkas, tiap ±20 ms. Tanpa hook global, tanpa membaca keyboard. Yang dikirim ke aplikasi hanya "ditekan / tidak".

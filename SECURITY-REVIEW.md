@@ -821,3 +821,48 @@ Review statis hanya-baca terhadap `ea2eca9` sampai `c779fd8`, ditambah commit do
 - `e2e-packaged.js` tidak saya jalankan karena menggerakkan dan mengklik mouse asli.
 - Multi-monitor dan DPI non-100% untuk mode ringkas (QA).
 - Advisori Node.js Desember 2026 untuk Node 24.23.0 di Electron 45.6.1 (dari riset harian) masih menunggu detail CVE.
+
+## Review ulang N18–N19 (commit 0e4e7e4, belum di-push)
+
+Commit lokal `0e4e7e4`. Review ini hanya membaca berkas. Tidak ada yang dipasang, mouse tidak digerakkan, dan `e2e-packaged` tidak dijalankan. Hasil pemeriksaan dasar:
+
+- `npm test` lulus **120/120**.
+- `package.json` dan lockfile tidak berubah.
+- `test/data-safety.test.js` masih sama seperti di `c58f022`.
+
+**Keputusan: LAYAK RILIS.** N18 dan N19 sudah tertutup. Tidak ada temuan sedang atau tinggi yang masih terbuka.
+
+| ID | Status | Bukti |
+|----|--------|-------|
+| **N18** pola mirip keylogger | **Tertutup** | `GetAsyncKeyState` sudah dihapus. Di `src/`, `native/`, dan renderer tidak ada `GetKeyState`, `GetKeyboardState`, `SetWindowsHookEx`, Raw Input, `GetWindowText`, `MapVirtualKey`, `ToUnicode`, maupun `globalShortcut`. P/Invoke helper sekarang hanya: `SHQueryUserNotificationState`, `GetForegroundWindow`, `GetWindowRect`, `GetClassName`, `GetWindowLong`, `MonitorFromWindow`, `GetMonitorInfo`, `GetWindowThreadProcessId`, `GetAncestor`, `IsIconic`, `GetLastInputInfo`, dan `GetPhysicalCursorPos`. `GetLastInputInfo` hanya mengembalikan waktu input terakhir, tanpa jenis tombol atau kunci. Helper membandingkannya dengan posisi kursor, lalu mengirim satu `{type:'input', value:true}` per hover dan langsung berhenti memeriksa (`MediaHelper.ps1` `Update-Input`). Waktu, posisi, dan jenis input tidak pernah dikirim. Pindai Defender (signature 1.463.656.0) bersih pada `native/MediaHelper.ps1`, `dist/win-unpacked/resources/MediaHelper.ps1`, dan installer. Tidak ada deteksi dalam 14 hari terakhir. |
+| **N19** polling terlalu luas | **Tertutup** | Helper mulai dengan `watching = false` dan hanya memeriksa input setelah menerima `watch on`. Main mengirim perintah itu hanya bila `clickThrough()` (pill ringkas, setelan aktif, tanpa pemberitahuan) dan kursor ada di zona pill, tidak pernah dalam mode uji (`main.js:263`). Saat berjalan, interval pemeriksaan 50 ms. Di luar itu helper kembali ke `Wait(500)` tanpa membaca input. `media.watch()` hanya mengirim perubahan status. Saat helper berhenti, `watching = false`, dan laporan `input` diabaikan bila main tidak sedang meminta (`media.js:46`). |
+
+### Perintah main → helper
+
+- `watch on` dan `watch off` hanya berasal dari main sebagai teks tetap hasil boolean. Helper memeriksanya dengan regex ber-anchor `^watch (on|off)$`.
+- Renderer tidak bisa mengirim `watch`. IPC `media:command` dipotong 10 karakter lalu dicocokkan persis dengan `COMMANDS` (`prev`, `toggle`, `next`, `refresh`). `media:seek` harus berupa bilangan bulat dalam durasi lagu, dan helper hanya menerima `^seek ([0-9]{1,6})$`.
+- Baris lain di helper tidak menjalankan apa pun: `Invoke-MediaCommand` hanya mengenal `prev`, `next`, `toggle`, dan `seek`. Tidak ada `Invoke-Expression`, akses berkas, atau proses baru.
+
+### Paket rilis (`dist`, dibuat 12:53)
+
+- **Installer:** SHA256 `8e876f66…10e862b8fd3`, cocok dengan nilai dari Fatih dan dengan `.sha256`.
+- **Helper:** `MediaHelper.ps1` di paket dan di `native/` sama-sama `6280daa3…`, cocok dengan `helperHash.json`.
+- **Isi asar** (`c1d9d8e3…`, diekstrak ke folder sementara yang sudah dihapus):
+  - 20 berkas `src/` identik dengan `0e4e7e4`. `gmail.js` dan `index.html` hanya berbeda akhir baris CRLF dari `core.autocrlf`; isinya tanpa perbedaan.
+  - `package.json` adalah versi ringkas dari electron-builder: `scripts`, `build`, dan `devDependencies` dibuang, dependensi tetap `adhan` saja.
+  - `adzan-makkah.mp3` adalah aset yang memang tidak di-track.
+- **Tanpa kode uji:** tidak ada `scripts/`, `test/`, probe, e2e, atau `*.test.js` di asar. `testhooks.js` dan `testInput()` ikut terkirim, tetapi mati bila `app.isPackaged` (sudah dinilai sebelumnya).
+- **Fuse:** RunAsNode, NODE_OPTIONS, inspect CLI, dan GrantFileProtocolExtraPrivileges **Disabled**. EmbeddedAsarIntegrityValidation dan OnlyLoadAppFromAsar **Enabled**.
+
+### Catatan (info, tidak memblokir)
+
+- **I-1:** helper tetap berupa PowerShell tersembunyi yang mendeklarasikan Win32 di memori (`DefineDynamicAssembly`) dan memanggil `GetForegroundWindow` tiap 500 ms. Pola ini sudah ada sejak fitur layar penuh. Kini isinya hanya deteksi jendela dan kehadiran, bukan pembacaan tombol, jadi risikonya kecil. Bila nanti dibagikan luas, helper native yang ditandatangani (signed) akan mengurangi peringatan heuristik EDR.
+- **I-2:** mengetik selagi kursor diam di atas pill ringkas juga membatalkan pembukaan panel, karena `GetLastInputInfo` tidak membedakan sumber input. Ini perilaku yang wajar dan tidak membocorkan data.
+- **I-3:** `dist` dibuat pukul 12:53, sebelum commit dibuat (13:31). Isinya tetap sama dengan commit, seperti dibuktikan di atas.
+
+### Belum diperiksa
+
+- Perilaku saat aplikasi berjalan sungguhan (helper hanya aktif di atas pill dan pemeriksaan berhenti setelah satu input). Ini bagian QA Nadin, dan saya tidak menggerakkan mouse.
+- Isi installer NSIS (tidak ada 7z). Yang dicocokkan hanya `win-unpacked` dan hash installer.
+- EDR selain Defender dan AMSI di mesin lain.
+- Advisori Node.js Desember 2026 untuk Node 24.23.0 di Electron 45.6.1 masih menunggu detail CVE.

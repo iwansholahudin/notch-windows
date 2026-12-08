@@ -696,3 +696,20 @@ Di aplikasi terpasang yang terbukti tanpa scrollbar hanya subjek 1–2 baris (bu
 Catatan: `npm test` dari bash gagal 1 tes ACL (`harden-acl`) karena `whoami` di PATH bash menunjuk ke versi lain yang menolak `/user`. Dari PowerShell lulus 119/119. Ini masalah lingkungan tes, bukan aplikasi.
 
 Belum teruji: pemberitahuan OTP/email/salat asli saat ringkas, DPI 100/150% manual, multi-monitor, restart Windows. Cadangan data uji dibuat dengan salinan parsial (folder cache terlalu panjang), tetapi berkas data (gmail.dat, notes.dat, settings.dat) ada di dalamnya.
+## Gerbang QA mode ringkas tanpa baca tombol mouse (commit 0e4e7e4, 2026-12-08)
+
+**Keputusan: LAYAK RILIS.** Chrome asli maximized, kursor dan klik sintetis tingkat sistem, DPI 125%, aplikasi terpasang hasil upgrade.
+
+- Hash installer cocok; app.asar, exe, MediaHelper.ps1 terpasang sama dengan dist. Helper terpasang tidak memuat GetAsyncKeyState/GetKeyState/SetWindowsHookEx. `npm test` (PowerShell): 120/120.
+- Klik tab lalu diam 2 dtk: panel terbuka 0/10. Tahan klik 1,5 dtk: 0/10. Keluar lalu masuk lagi dan diam: terbuka 10/10 (691-755 ms). Lintasan cepat: 0/10. Hitung mundur terbaca.
+- Klik tembus: 157/160 pada putaran uji (b), ulangan tercatat 60/60. Tiga meleset tidak terulang, penyebab tidak diketahui.
+- "Ciutkan" Off: pill tidak tembus klik, hover membuka 226-277 ms, klik menyematkan panel. Dikembalikan ke On.
+- Tidak maximized: pill normal, hover 251 ms. Gmail terhubung. gmail.dat dan notes.dat identik dengan sebelum upgrade; isi setelan tidak berubah (Maghrib ON, Tandai dibaca ON, Ciutkan ON). Tidak ada peringatan ACL/helper.
+
+**Catatan perilaku (minor, sesuai yang sudah diketahui, tidak menahan rilis)**
+- (a) Seret dari luar, berhenti di pill: panel terbuka 5/5.
+- (b) Klik normal (tahan 50-120 ms), jeda 0-450 ms setelah tiba, 20x per jeda: panel terbuka tak sengaja 2/160 (1,25%), keduanya pada jeda 100 ms.
+- (b) Tap instan 5 ms: jeda 0 ms 5/10, 30 ms 1/10, 60 dan 100 ms 0/10.
+- (b) Terburuk: klik saat kursor masih bergerak di pill, lalu berhenti di pill: panel terbuka 20/20. Reproduksi: Chrome maximized, geser kursor ke area pill, tekan-lepas sambil bergerak, diamkan di pill sekitar 1 dtk.
+
+**Belum teruji:** mouse/touchpad fisik (getaran kecil, tap touchpad), alert OTP/email/salat nyata saat mode ringkas, DPI 100/150% manual, multi-monitor, restart Windows.

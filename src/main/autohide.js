@@ -4,6 +4,11 @@
 const SHOW_DELAY = 150;
 const HIDE_DELAY = 400;
 const TRIGGER = { width: 188, height: 3 };
+// Mode ringkas (jendela aktif maximized / menyentuh tepi atas): pill lebih pipih, klik menembusnya,
+// dan panel baru terbuka bila kursor DIAM di atasnya, supaya lewat ke tab aplikasi tidak membuka panel.
+const COMPACT = { width: 160, height: 22 };
+const COMPACT_SHOW_DELAY = 600;
+const REST_TOLERANCE = 6; // DIP: getaran tangan masih dihitung diam
 
 const inside = (p, r) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
 
@@ -12,10 +17,16 @@ function triggerZone(workArea) {
   return { x: Math.round(workArea.x + (workArea.width - TRIGGER.width) / 2), y: workArea.y, ...TRIGGER };
 }
 
+// Pill ringkas: sekaligus bentuk yang digambar dan satu-satunya zona pemicu.
+function compactZone(workArea) {
+  return { x: Math.round(workArea.x + (workArea.width - COMPACT.width) / 2), y: workArea.y, ...COMPACT };
+}
+
 function createAutohide({ showDelay = SHOW_DELAY, hideDelay = HIDE_DELAY } = {}) {
   let enterAt = null;
   let leaveAt = null;
   let armed = true;
+  let restAt = null;
   return {
     // Buang hitungan jeda yang sedang berjalan (mode berubah).
     reset() {
@@ -28,7 +39,8 @@ function createAutohide({ showDelay = SHOW_DELAY, hideDelay = HIDE_DELAY } = {})
     },
     // mode: 'pill' | 'open' | 'hidden'. Mengembalikan mode baru, atau null bila tidak berubah.
     // hidden = layar penuh (atau disembunyikan pengguna): pill pun tidak tampil.
-    step({ now, mode, inZone, inWindow, hold, pinned, hidden }) {
+    // rest = posisi kursor bila kursor harus diam (mode ringkas): bergerak mengulang hitungan jeda.
+    step({ now, mode, inZone, inWindow, hold, pinned, hidden, delay = showDelay, rest }) {
       if (hidden) {
         enterAt = leaveAt = null;
         return mode === 'hidden' ? null : 'hidden';
@@ -46,8 +58,11 @@ function createAutohide({ showDelay = SHOW_DELAY, hideDelay = HIDE_DELAY } = {})
           enterAt = null;
           return null;
         }
-        enterAt ??= now;
-        if (now - enterAt < showDelay) return null;
+        if (enterAt === null || (rest && Math.hypot(rest.x - restAt.x, rest.y - restAt.y) > REST_TOLERANCE)) {
+          enterAt = now;
+          restAt = rest || { x: 0, y: 0 };
+        }
+        if (now - enterAt < delay) return null;
         enterAt = null;
         return 'open';
       }
@@ -64,4 +79,4 @@ function createAutohide({ showDelay = SHOW_DELAY, hideDelay = HIDE_DELAY } = {})
   };
 }
 
-module.exports = { createAutohide, triggerZone, inside, SHOW_DELAY, HIDE_DELAY };
+module.exports = { createAutohide, triggerZone, compactZone, inside, SHOW_DELAY, HIDE_DELAY, COMPACT_SHOW_DELAY, REST_TOLERANCE, COMPACT };

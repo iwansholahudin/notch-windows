@@ -339,6 +339,95 @@ const check = (name, ok, detail = '') => {
     s = await state();
     check('keluar layar penuh: pill kembali', s.mode === 'pill' && s.visible);
 
+    // ---------- Mode ringkas (jendela aktif maximized; topEdge tiruan) ----------
+    const top = (point, extra) => input({ cursor: point, topEdge: true, ...extra });
+    const compactInfo = async () => ({ ...(await state()), ...(await page.run('(() => { const p = document.getElementById("pill"); const t = document.getElementById("pill-text").getBoundingClientRect(); return { h: p.getBoundingClientRect().height, text: document.getElementById("pill-text").textContent.trim(), inside: t.top >= 0 && t.bottom <= p.getBoundingClientRect().bottom && p.scrollWidth <= p.clientWidth }; })()')) });
+    const onPill = { x: zone.x - 30, y: area.y + 12 };
+    top(away);
+    await sleep(600);
+    let c = await compactInfo();
+    check('Ringkas: pill pipih 160x22 di tengah atas, klik tembus aktif', c.mode === 'pill' && c.compact && c.clickThrough && c.h === 22 && Math.abs(c.bounds.width - 160) <= 1 && centered(c.bounds), JSON.stringify(c));
+    const slimText = c.text;
+    await sleep(1100);
+    c = await compactInfo();
+    check('Ringkas: nama salat berikutnya dan hitung mundur tetap tampil dan berjalan', /^(Subuh|Dzuhur|Ashar|Maghrib|Isya) \d\d:\d\d:\d\d$/.test(c.text) && c.text !== slimText && c.inside, `${slimText} -> ${c.text}`);
+    await page.shot('7-ringkas');
+    top(onPill);
+    await sleep(350);
+    const passing = (await state()).mode;
+    top(away);
+    await sleep(600);
+    check('Ringkas: kursor lewat kurang dari 600 ms tidak membuka panel', passing === 'pill' && (await state()).mode === 'pill', passing);
+    for (let i = 0; i < 8; i++) {
+      top({ x: zone.x - 60 + i * 16, y: area.y + 12 });
+      await sleep(180);
+    }
+    check('Ringkas: kursor yang terus bergerak di atas pill (1,4 detik) tidak membuka panel', (await state()).mode === 'pill');
+    top(away);
+    await sleep(300);
+    top({ x: zone.x - 90, y: area.y + 1 });
+    await sleep(900);
+    const beside = (await state()).mode;
+    top({ x: zone.x, y: area.y + 26 });
+    await sleep(900);
+    check('Ringkas: zona pemicu hanya pill itu (samping 90 px dan bawah 26 px tidak membuka)', beside === 'pill' && (await state()).mode === 'pill', beside);
+    top(away);
+    await sleep(300);
+    top(onPill);
+    await sleep(420);
+    const waiting = (await state()).mode;
+    await sleep(600);
+    s = await state();
+    check('Ringkas: kursor diam sekitar 600 ms membuka panel; klik kembali normal', waiting === 'pill' && s.mode === 'open' && !s.clickThrough, `${waiting} -> ${s.mode}`);
+    top(away);
+    await sleep(900);
+    s = await state();
+    check('Ringkas: setelah panel ditutup, ringkas dan klik tembus aktif lagi', s.mode === 'pill' && s.compact && s.clickThrough, JSON.stringify(s));
+
+    await page.run('window.notch.adzan.test(40)');
+    await sleep(700);
+    const playing = await page.run('document.body.dataset.adzan || ""');
+    top(onPill);
+    await sleep(1200);
+    check('Ringkas: membuka panel dengan diam di atas pill menghentikan adzan', playing === 'playing' && (await page.run('!document.body.dataset.adzan')), playing);
+    top(away);
+    await sleep(900);
+
+    top(away, { inject: { seq: ++seq, mail: 1 } });
+    await sleep(500);
+    c = await compactInfo();
+    a = await alertInfo();
+    check('Ringkas: pemberitahuan tampil seperti biasa (40 px) dan bisa diklik', a.alert === 'mail' && a.h === 40 && !c.compact && !c.clickThrough && Math.abs(c.bounds.width - 300) <= 3, JSON.stringify({ ...a, box: c.bounds }));
+    await sleep(5600);
+    c = await compactInfo();
+    check('Ringkas: setelah pemberitahuan selesai kembali pipih, lencana tetap, klik tembus', c.mode === 'pill' && c.compact && c.clickThrough && c.h === 22 && (await alertInfo()).badge === '1', JSON.stringify(c));
+    input({ cursor: away });
+    await sleep(500);
+    s = await state();
+    check('Jendela tidak lagi maximized: pill kembali 30 px dan bisa diklik', s.mode === 'pill' && !s.compact && !s.clickThrough && (await alertInfo()).h === 30, JSON.stringify(s));
+    await openTab('mail');
+
+    check('Setelan "Ciutkan saat jendela di-maximize" ada di Pengaturan dan bawaannya aktif', await page.run('window.notch.init().then((v) => v.settings.collapseMaximized === true && document.getElementById("collapse-max").checked && document.getElementById("collapse-max").parentElement.textContent.trim() === "Ciutkan saat jendela di-maximize")'));
+    await page.run('document.getElementById("pill").click()');
+    await sleep(600);
+    await page.run('showView("settings"); document.getElementById("collapse-max").checked = false; document.getElementById("settings-form").requestSubmit()');
+    await sleep(900);
+    await page.run('document.getElementById("close").click()');
+    top(away);
+    await sleep(900);
+    c = await compactInfo();
+    check('Setelan Off: tetap pill 30 px dan menangkap klik walau jendela maximized', c.mode === 'pill' && !c.compact && !c.clickThrough && c.h === 30 && (await page.run('window.notch.init().then((v) => v.settings.collapseMaximized === false)')), JSON.stringify(c));
+    top({ x: zone.x - 90, y: area.y + 1 });
+    await sleep(450);
+    check('Setelan Off: perilaku lama (zona pemicu 188 px, terbuka cepat)', (await state()).mode === 'open');
+    top(away);
+    await sleep(900);
+    await saveNotify(true); // simpan tanpa kunci collapseMaximized: nilai lama dipertahankan
+    check('Simpan setelan lain tidak mengubah pilihan ringkas', await page.run('window.notch.init().then((v) => v.settings.collapseMaximized === false)'));
+    await page.run('window.notch.init().then((v) => window.notch.saveSettings({ ...v.settings, adzan: undefined, collapseMaximized: true }))');
+    input({ cursor: away });
+    await sleep(500);
+
     // ---------- Parallax latar salat ----------
     const tilt = () => page.run('document.querySelector(".bg-layer").style.transform');
     const point = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -772,6 +861,14 @@ const check = (name, ok, detail = '') => {
       const a = closed.area;
       check(`${label}: pill muat teks terpanjang, menempel di tengah atas`, Math.abs(closed.dpr - scale) < 0.01 && closed.fits && b.y === a.y && Math.abs(b.x + b.width / 2 - (a.x + a.width / 2)) <= 1 && Math.abs(b.width - 160) <= 1, JSON.stringify(b));
       await page.shot(`skala-${scale * 100}-pill`);
+      input({ cursor: { x: -10000, y: -10000 }, topEdge: true });
+      await sleep(600);
+      const flat = await page.run(`(() => { const p = document.getElementById('pill').getBoundingClientRect(); const el = document.getElementById('pill-text'); const old = el.textContent; el.textContent = 'Maghrib 00:59:28';
+        const t = el.getBoundingClientRect(); const out = { h: p.height, font: getComputedStyle(el).fontSize, fits: t.top >= 0 && t.bottom <= p.bottom && t.left >= p.left && t.right <= p.right }; el.textContent = old; return out; })()`);
+      check(`${label}: pill ringkas 22 px, hitung mundur utuh (font 12 px)`, flat.h === 22 && flat.fits && flat.font === '12px', JSON.stringify(flat));
+      await page.shot(`skala-${scale * 100}-ringkas`);
+      input({ cursor: { x: -10000, y: -10000 } });
+      await sleep(400);
       await page.run('document.getElementById("pill").click()');
       await sleep(800);
       await page.run('document.querySelector("[data-view=prayer]").click()');

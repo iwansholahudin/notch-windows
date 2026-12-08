@@ -51,6 +51,8 @@ function onWindow(state) {
   alertNow = state.alert || null;
   badgeText = state.badge || '';
   const opening = state.mode === 'open' && mode !== 'open';
+  // Pill ringkas ditembus mouse (tidak ada pointerenter): membukanya dengan diam di atasnya menghentikan adzan.
+  if (opening && state.compact) stopAdzan();
   // Timer hover yang tertunda dibuang setiap kali panel dibuka atau ditutup.
   if (state.mode !== mode) resetHover();
   if (state.mode !== 'open' && mode === 'open' && document.activeElement) document.activeElement.blur();
@@ -66,6 +68,7 @@ function onWindow(state) {
   }
   mode = state.mode;
   document.body.dataset.mode = mode;
+  document.body.toggleAttribute('data-compact', state.compact === true);
   $('pin').setAttribute('aria-pressed', String(state.pinned));
   if (state.view) showView(state.view);
   if (mode !== 'open') resetParallax();
@@ -676,6 +679,7 @@ function fillSettings(s) {
   $('ihtiyat').checked = s.ihtiyat;
   $('notifications').checked = s.notifications;
   $('autostart').checked = s.autostart;
+  $('collapse-max').checked = s.collapseMaximized;
 }
 
 $('city-preset').append(new Option('Lainnya', ''), ...CITIES.map(([name]) => new Option(name, name)));
@@ -695,6 +699,7 @@ $('settings-form').addEventListener('submit', async (e) => {
       ihtiyat: $('ihtiyat').checked,
       notifications: $('notifications').checked,
       autostart: $('autostart').checked,
+      collapseMaximized: $('collapse-max').checked,
       adzanEnabled: $('adzan-enabled').checked,
       adzanPrayers: Object.fromEntries(ADZAN_KEYS.map((key) => [key, $(`adzan-p-${key}`).checked])),
       adzanVolume: Number($('adzan-volume').value),

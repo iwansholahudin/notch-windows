@@ -16,6 +16,7 @@ Uninstall: *Settings → Apps → Installed apps → Notch Windows*.
 
 - **Diam:** pill kecil menempel di tepi atas-tengah, hanya berisi nama salat berikutnya dan hitung mundur (mis. `Isya 00:59:28`). Klik di luar pill tetap sampai ke aplikasi di bawahnya.
 - **Membuka:** arahkan kursor ke pill atau ke tepi atas-tengah; setelah jeda ±150 ms panel melebar di tab terakhir. Setelah kursor keluar ±400 ms, kembali menjadi pill. Klik pill juga membuka dan menyematkan.
+- **Mode ringkas** (⚙ "Ciutkan saat jendela di-maximize", bawaan aktif): bila jendela aktif di layar utama maximized atau menempel di tepi atas-tengah (mis. Chrome), pill menjadi lebih pipih (160×22), tetap menampilkan salat berikutnya dan hitung mundur, dan **klik menembusnya** ke aplikasi di bawah. Panel baru terbuka bila kursor **diam** di atas pill ±600 ms. Pemberitahuan tampil dan bisa diklik seperti biasa. Deteksi memakai `MediaHelper.ps1`; bila skrip diblokir kebijakan kantor, pill tetap normal.
 - **Tetap terbuka** selama disematkan (📌), selagi mengetik, atau ada dialog (izin lokasi, login Gmail). ✕ menciutkan.
 - **Layar penuh** (game, video, presentasi) di monitor utama: pill disembunyikan dan tidak muncul.
 - **Pemberitahuan:** saat masuk waktu salat pill menampilkan "Waktu …" beberapa detik; email OTP baru menampilkan "Email OTP baru" (tanpa kode, pengirim, atau subjek).
@@ -43,7 +44,7 @@ Aplikasi **tidak memakai notifikasi Windows** (toast di pojok kanan bawah atau A
 ## Adzan
 
 - Saat masuk Subuh, Dzuhur, Ashar, Maghrib, dan Isya (Terbit tidak), adzan Masjidil Haram diputar otomatis, bersamaan dengan "Waktu …" di pill. Pemutaran berjalan di dalam aplikasi walau panel tertutup atau jendela tersembunyi.
-- Hentikan dengan hover atau klik pill (ikon ■ tampil selama adzan), atau tombol Esc.
+- Hentikan dengan hover atau klik pill (ikon ■ tampil selama adzan), atau tombol Esc. Pada mode ringkas klik menembus pill: diamkan kursor di atasnya sampai panel terbuka.
 - ⚙ → *Adzan*: toggle "Putar adzan" (bawaan aktif), toggle per waktu, volume (bawaan 80%), "Diam saat layar penuh" (bawaan mati; bila mati, adzan tetap berbunyi saat game atau video layar penuh), **Tes adzan** (10 detik), dan **Ganti suara adzan**.
 - Suara pilihan (.mp3, maks. 20 MB, dicek ekstensi dan isinya) disalin ke `%APPDATA%\NotchWindows\adzan\`, jadi tetap jalan walau berkas aslinya dihapus. **Suara bawaan** mengembalikan adzan Masjidil Haram.
 - Satu kali per waktu salat per hari. Bila aplikasi baru dinyalakan lebih dari 2 menit setelah waktu salat, tidak diputar.

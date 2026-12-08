@@ -15,7 +15,7 @@ const integrity = require('./integrity');
 const { createBrowser } = require('./browser');
 const { testHooks } = require('./testhooks');
 const helperHash = require('./helperHash.json');
-const { createAutohide, triggerZone, inside } = require('./autohide');
+const { createAutohide, triggerZone, compactZone, inside, SHOW_DELAY, COMPACT_SHOW_DELAY, COMPACT } = require('./autohide');
 
 const APP_ID = 'id.notchwindows.app';
 // alert = pill yang membesar sebentar untuk pemberitahuan.
@@ -52,6 +52,8 @@ let mode = 'hidden'; // 'pill' | 'open' | 'hidden'
 let ready = false;
 let userHidden = false;
 let fullscreen = false;
+let topEdge = false; // laporan helper: jendela aktif maximized atau menyentuh tepi atas
+let compact = false; // topEdge dan setelannya aktif: pill pipih yang ditembus klik
 let loginBusy = false;
 let dialogBusy = false;
 let adzanId = 0;
@@ -97,15 +99,26 @@ function bounds(forMode) {
   return { x: Math.round(area.x + (area.width - size.width) / 2), y: area.y, ...size };
 }
 
+// Mode ringkas yang sedang berlaku. Pemberitahuan tampil dan bisa diklik seperti biasa, lalu ringkas lagi.
+const slim = () => compact && !alertShown;
+const clickThrough = () => mode === 'pill' && slim();
+// Area yang bereaksi terhadap kursor saat panel tertutup.
+const pillBox = () => (slim() ? compactZone(screen.getPrimaryDisplay().workArea) : bounds('pill'));
+const zoneBox = () => (slim() ? pillBox() : triggerZone(screen.getPrimaryDisplay().workArea));
+
 function windowState(extra) {
   const a = alertShown;
-  return { mode, pinned, openId, reader, alert: a ? { id: a.id, kind: a.kind, text: a.text, tab: a.tab } : null, badge: badge.text, ...extra };
+  return { mode, pinned, openId, reader, compact: slim(), clickThrough: clickThrough(), alert: a ? { id: a.id, kind: a.kind, text: a.text, tab: a.tab } : null, badge: badge.text, ...extra };
 }
 
 // Windows tidak mengizinkan jendela setinggi 30 px (minimum sekitar 38 px), jadi saat pill
 // bentuk jendela dipotong: di luar 160x30 tidak digambar dan klik tembus ke aplikasi di bawahnya.
+// Saat ringkas seluruh pill pun ditembus klik (tanpa forward: kursor sudah dipantau lewat polling,
+// jadi tidak perlu hook mouse global).
 function shapeWindow() {
-  win.setShape(mode === 'open' ? [] : [{ x: 0, y: 0, ...(alertShown ? SIZE.alert : SIZE.pill) }]);
+  const size = alertShown ? SIZE.alert : slim() ? COMPACT : SIZE.pill;
+  win.setShape(mode === 'open' ? [] : [{ x: 0, y: 0, ...size }]);
+  win.setIgnoreMouseEvents(clickThrough());
 }
 
 // ---------- Pemberitahuan di notch ----------
@@ -212,14 +225,23 @@ function cursorPoint(test = testInput()) {
   return test ? test.cursor || { x: -10000, y: -10000 } : screen.getCursorScreenPoint();
 }
 
-const overNotch = (point) => inside(point, triggerZone(screen.getPrimaryDisplay().workArea)) || inside(point, bounds('pill'));
+const overNotch = (point) => inside(point, zoneBox()) || inside(point, pillBox());
+
+// Mode uji: hanya nilai dari file uji (jendela asli di mesin penguji tidak boleh ikut campur).
+function updateCompact(test) {
+  const value = settings.get().collapseMaximized !== false && (test ? test.topEdge === true : topEdge);
+  if (value === compact) return;
+  compact = value;
+  autohide.reset(); // hitungan jeda lama tidak dibawa ke zona dan jeda yang baru
+  publishAlert();
+}
 
 // Kursor dipantau lewat polling, bukan lewat jendela transparan yang bisa menghalangi klik.
 function watchCursor() {
   setInterval(() => {
     if (!ready || !win || win.isDestroyed()) return;
     const test = testInput();
-    const area = screen.getPrimaryDisplay().workArea;
+    updateCompact(test);
     const cursor = cursorPoint(test);
     if (hoverLock && hoverLock.anchor && Math.hypot(cursor.x - hoverLock.anchor.x, cursor.y - hoverLock.anchor.y) >= HOVER_UNLOCK_PX) {
       const { id } = hoverLock;
@@ -237,10 +259,12 @@ function watchCursor() {
       ingestMail({ newMail: Number(test.inject.mail) || 0, newOtp: test.inject.otp === true, reauth: test.inject.reauth === true });
     }
     const next = autohide.step({
+      rest: slim() ? cursor : undefined,
       now: Date.now(),
       mode,
-      inZone: !calm && inside(cursor, triggerZone(area)),
-      inWindow: !calm && mode !== 'hidden' && inside(cursor, bounds(mode)),
+      inZone: !calm && inside(cursor, zoneBox()),
+      inWindow: !calm && mode !== 'hidden' && inside(cursor, mode === 'pill' ? pillBox() : bounds(mode)),
+      delay: slim() ? COMPACT_SHOW_DELAY : SHOW_DELAY,
       // Pengecualian: disematkan, sedang mengetik, atau ada dialog.
       hold: pinned || editing || loginBusy || dialogBusy || location.needsConsent(settings.get()) || Date.now() < readerGraceUntil,
       pinned,
@@ -491,6 +515,7 @@ function settingsView() {
     ihtiyat: s.ihtiyat,
     notifications: s.notifications,
     autostart: s.autostart,
+    collapseMaximized: s.collapseMaximized !== false,
     adzan: { enabled: s.adzanEnabled, prayers: s.adzanPrayers, volume: s.adzanVolume, quietFullscreen: s.adzanQuietFullscreen, custom: s.adzanCustom },
     needsConsent: location.needsConsent(s)
   };
@@ -521,7 +546,7 @@ function startMedia() {
     pushAlert({ key: 'helper', kind: 'warn', text: 'Panel musik mati: helper diubah', tab: 'music' });
     return;
   }
-  media = createMedia({ helperPath, onState, onFullscreen: (value) => (fullscreen = value) });
+  media = createMedia({ helperPath, onState, onFullscreen: (value) => (fullscreen = value), onTopEdge: (value) => (topEdge = value) });
 }
 
 // ACL folder aplikasi: bila bisa ditulis grup luas (Users, Authenticated Users, Everyone, ...), beri peringatan
@@ -592,6 +617,7 @@ function registerIpc() {
       ihtiyat: input.ihtiyat === true,
       notifications: input.notifications === true,
       autostart: input.autostart === true,
+      collapseMaximized: typeof input.collapseMaximized === 'boolean' ? input.collapseMaximized : settings.get().collapseMaximized,
       ...adzan.parseSettings(input, settings.get())
     });
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.get().autostart });

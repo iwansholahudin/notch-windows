@@ -50,6 +50,9 @@ try {
     Add-Native 'GetWindowLong' 'user32.dll' ([int]) @([IntPtr], [int])
     Add-Native 'MonitorFromWindow' 'user32.dll' ([IntPtr]) @([IntPtr], [int])
     Add-Native 'GetMonitorInfo' 'user32.dll' ([bool]) @([IntPtr], [IntPtr])
+    Add-Native 'GetWindowThreadProcessId' 'user32.dll' ([int]) @([IntPtr], [int].MakeByRefType())
+    Add-Native 'GetAncestor' 'user32.dll' ([IntPtr]) @([IntPtr], [int])
+    Add-Native 'IsIconic' 'user32.dll' ([bool]) @([IntPtr])
     $native = $builder.CreateType()
     $rectBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(16)
     $monitorBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(40)
@@ -88,6 +91,61 @@ function Update-Fullscreen {
         if ($value -ne $script:fullscreen) {
             $script:fullscreen = $value
             Send-Json ([ordered]@{ type = 'fullscreen'; value = $value })
+        }
+    } catch {}
+}
+
+# Top edge detection: is the active window on the primary monitor maximized, or touching the top of
+# the work area near its centre (where the notch sits)? The notch then shrinks to a thin line.
+function Get-ClassOf($window) {
+    $class = New-Object System.Text.StringBuilder 64
+    $null = $native::GetClassName($window, $class, 64)
+    $class.ToString()
+}
+
+# $true / $false, or $null when this window says nothing (another monitor).
+function Test-WindowAtTop($window) {
+    if (@('Progman', 'WorkerW') -contains (Get-ClassOf $window)) { return $false }
+    if ($native::IsIconic($window)) { return $false }
+    [System.Runtime.InteropServices.Marshal]::WriteInt32($monitorBuffer, 40)
+    if (-not $native::GetMonitorInfo($native::MonitorFromWindow($window, 2), $monitorBuffer)) { return $null }
+    if (((Read-Int $monitorBuffer 36) -band 1) -eq 0) { return $null }  # primary monitor only
+    if ($native::GetWindowLong($window, -16) -band 0x01000000) { return $true }  # WS_MAXIMIZE
+    if (-not $native::GetWindowRect($window, $rectBuffer)) { return $null }
+    $workLeft = Read-Int $monitorBuffer 20
+    $workTop = Read-Int $monitorBuffer 24
+    $workRight = Read-Int $monitorBuffer 28
+    $centre = ($workLeft + $workRight) / 2
+    $half = ($workRight - $workLeft) / 20
+    return ((Read-Int $rectBuffer 4) -le ($workTop + 8)) -and ((Read-Int $rectBuffer 12) -gt ($workTop + 8)) -and
+        ((Read-Int $rectBuffer 0) -lt ($centre + $half)) -and ((Read-Int $rectBuffer 8) -gt ($centre - $half))
+}
+
+# $null = keep the previous value (no active window, the notch itself, the taskbar, another monitor).
+function Test-TopEdge {
+    $window = $native::GetForegroundWindow()
+    if ($window -eq [IntPtr]::Zero) { return $null }
+    $arguments = [object[]]@($window, 0)
+    $null = $native.GetMethod('GetWindowThreadProcessId').Invoke($null, $arguments)
+    if ([string]$arguments[1] -eq $env:NOTCH_PID) { return $null }
+    if (@('Shell_TrayWnd', 'Shell_SecondaryTrayWnd') -contains (Get-ClassOf $window)) { return $null }
+    $value = Test-WindowAtTop $window
+    # A dialog over a maximized window: the owner still has its title bar under the notch.
+    $owner = $native::GetAncestor($window, 3)
+    if (($value -ne $true) -and ($owner -ne [IntPtr]::Zero) -and ($owner -ne $window)) {
+        if ((Test-WindowAtTop $owner) -eq $true) { return $true }
+    }
+    return $value
+}
+
+$script:topEdge = $false
+function Update-TopEdge {
+    if ($null -eq $native) { return }
+    try {
+        $value = Test-TopEdge
+        if (($null -ne $value) -and ([bool]$value -ne $script:topEdge)) {
+            $script:topEdge = [bool]$value
+            Send-Json ([ordered]@{ type = 'topEdge'; value = [bool]$value })
         }
     } catch {}
 }
@@ -193,6 +251,7 @@ $round = 0
 while ($true) {
     try {
         Update-Fullscreen
+        Update-TopEdge
         if ($pending.Wait(500)) {
             $line = $pending.Result
             if ($null -eq $line) { break }
@@ -201,7 +260,7 @@ while ($true) {
             else { Invoke-MediaCommand $line.Trim(); Start-Sleep -Milliseconds 250 }
             $round = 0
         }
-        # Fullscreen is checked every 500 ms, media state about once a second.
+        # Fullscreen and top edge are checked every 500 ms, media state about once a second.
         if ($round++ % 2 -eq 0) { Update-State }
     } catch {
         # The session can vanish mid-read; try again on the next round.

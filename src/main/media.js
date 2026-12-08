@@ -14,7 +14,7 @@ function seekCommand(state, seconds) {
   return `seek ${seconds}`;
 }
 
-function createMedia({ helperPath, onState, onFullscreen = () => {} }) {
+function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge = () => {} }) {
   let child = null;
   let state = { active: false };
   let stopped = false;
@@ -24,7 +24,8 @@ function createMedia({ helperPath, onState, onFullscreen = () => {} }) {
     try {
       // RemoteSigned: hanya mengizinkan skrip lokal ini, berlaku untuk proses ini saja.
       const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', helperPath];
-      child = spawn(POWERSHELL, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      // NOTCH_PID: helper mengabaikan jendela notch sendiri saat membaca jendela aktif.
+      child = spawn(POWERSHELL, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, NOTCH_PID: String(process.pid) } });
     } catch {
       // Windows menolak menjalankan helper (mis. diblokir Smart App Control): jangan dicoba ulang.
       state = { active: false, unavailable: true };
@@ -40,6 +41,7 @@ function createMedia({ helperPath, onState, onFullscreen = () => {} }) {
           onState(state);
         }
         if (data.type === 'fullscreen') onFullscreen(data.value === true);
+        if (data.type === 'topEdge') onTopEdge(data.value === true);
         if (data.type !== 'media') return;
         failures = 0;
         state = data;
@@ -54,6 +56,7 @@ function createMedia({ helperPath, onState, onFullscreen = () => {} }) {
       ended = true;
       child = null;
       onFullscreen(false);
+      onTopEdge(false);
       // Gagal berulang (mis. skrip diblokir kebijakan Windows) ditandai tidak tersedia.
       state = { active: false, unavailable: failures >= 2 };
       if (stopped) return;

@@ -31,8 +31,8 @@ const LAYOUT = `(() => {
 })()`;
 
 // Jalankan salinan paket dan sambungkan ke halamannya. run = null bila halaman tidak pernah terbuka.
-async function launchCopy(exePath, dataDir, stdio = 'ignore') {
-  const proc = spawn(exePath, [`--remote-debugging-port=${PORT}`], { env: testEnv(dataDir), stdio });
+async function launchCopy(exePath, dataDir, stdio = 'ignore', args = []) {
+  const proc = spawn(exePath, [`--remote-debugging-port=${PORT}`, ...args], { env: testEnv(dataDir), stdio });
   let exited = false;
   proc.on('exit', () => (exited = true));
   let target;
@@ -56,6 +56,77 @@ async function launchCopy(exePath, dataDir, stdio = 'ignore') {
   });
   return { proc, run, close: () => ws.close() };
 }
+
+// Jendela uji asli + pemeriksa klik (scripts/topedge-probe.ps1): satu perintah, satu jawaban JSON.
+function startProbe() {
+  const proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'topedge-probe.ps1'), '-OffsetX', '130'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines = require('node:readline').createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  const answer = () => Promise.race([lines.next().then((l) => JSON.parse(l.value)), sleep(20000).then(() => Promise.reject(new Error('probe diam')))]);
+  return { proc, answer, send: (command) => (proc.stdin.write(`${command}\n`), answer()) };
+}
+
+// Deteksi asli tanpa file uji: helper membaca jendela maximized, klik harus sampai ke jendela itu.
+// Skala paksa 200% membuat pill uji lebih lebar dari pill instalasi pengguna yang mungkin sedang jalan,
+// jadi titik uji (130 px di kanan tengah, 40 px dari atas) tidak tertutup olehnya.
+async function topEdgeChecks(exePath) {
+  const data = path.join(work, 'data-top');
+  fs.mkdirSync(data);
+  const input = path.join(data, 'test-input.json');
+  fs.writeFileSync(input, JSON.stringify({ cursor: { x: -10000, y: -10000 } }));
+  const notch = await launchCopy(exePath, data, 'ignore', ['--force-device-scale-factor=2']);
+  let probe;
+  try {
+    if (!notch.run) throw new Error('paket tidak membuka halaman');
+    await notch.run('document.getElementById("consent-manual").click()');
+    await sleep(400);
+    await notch.run('document.getElementById("close").click()');
+    await sleep(800);
+    fs.rmSync(input); // mulai sekarang: kursor asli dan laporan helper asli
+    probe = startProbe();
+    await probe.answer();
+    const state = () => notch.run('window.notch.init().then((s) => ({ mode: s.window.mode, compact: s.window.compact, clickThrough: s.window.clickThrough }))');
+    const settle = async (command, compact) => {
+      const reply = await probe.send(command);
+      let s;
+      for (let i = 0; i < 40; i++) {
+        await sleep(200);
+        s = await state();
+        if (s.compact === compact) break;
+      }
+      await sleep(400);
+      return { ...s, foreground: reply.foreground };
+    };
+    let s = await settle('max', true);
+    check('Asli: jendela maximized terdeteksi helper, pill ringkas dan klik tembus', s.compact && s.clickThrough && s.mode === 'pill', JSON.stringify(s));
+    const click = await probe.send('click');
+    check('Asli: klik mouse di area pill sampai ke jendela maximized di bawahnya', click.test && click.clicked, JSON.stringify(click));
+    await sleep(900);
+    check('Asli: klik cepat tidak membuka panel', (await state()).mode === 'pill');
+    await probe.send('hover');
+    await sleep(200);
+    const early = (await state()).mode;
+    await sleep(1200);
+    const open = await state();
+    await probe.send('back');
+    check('Asli: kursor diam di atas pill membuka panel (bukan seketika), klik normal lagi', early === 'pill' && open.mode === 'open' && !open.clickThrough, `${early} -> ${open.mode}`);
+    await sleep(1200);
+    s = await state();
+    check('Asli: panel tertutup lagi setelah kursor pergi, klik tembus aktif kembali', s.mode === 'pill' && s.clickThrough, JSON.stringify(s));
+    s = await settle('normal', false);
+    const hit = await probe.send('probe');
+    check('Asli: jendela biasa di tengah layar: pill normal yang menangkap klik (pembanding)', !s.compact && !s.clickThrough && !hit.test && hit.pid === notch.proc.pid, JSON.stringify({ ...s, hit, notch: notch.proc.pid }));
+    s = await settle('top', true);
+    check('Asli: jendela tidak maximized tetapi ditarik ke tepi atas juga terdeteksi', s.compact && s.clickThrough, JSON.stringify(s));
+    s = await settle('normal', false);
+    check('Asli: setelah jendela menjauh, pill kembali normal', !s.compact, JSON.stringify(s));
+  } finally {
+    probe?.proc.stdin.end('quit\n');
+    notch.close();
+    notch.proc.kill();
+    await sleep(2500);
+  }
+}
+
 (async () => {
   let app;
   try {
@@ -174,6 +245,9 @@ async function launchCopy(exePath, dataDir, stdio = 'ignore') {
 
     // ---------- Gmail (pop-up, tandai dibaca, scope), Chrome, garis salat di paket rilis ----------
     await runMailChecks({ exe: path.join(copy, 'electron.exe'), port: PORT, check, label: 'di paket rilis', mail: false });
+
+    // ---------- Mode ringkas dengan jendela Windows asli (sebelum helper diubah di bawah) ----------
+    await topEdgeChecks(path.join(copy, 'electron.exe'));
 
     // ---------- Folder terbuka untuk Authenticated Users + MediaHelper diubah akun lain ----------
     fs.appendFileSync(path.join(copy, 'resources', 'MediaHelper.ps1'), '\n# diubah akun lain\n');

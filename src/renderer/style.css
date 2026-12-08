@@ -30,6 +30,8 @@ body[data-alert] #pill-text.long { min-width: 0; white-space: normal; font-size:
 #pill-badge { flex: none; min-width: 14px; padding: 0 4px; border-radius: 7px; background: #d64545; font-size: 10px; line-height: 14px; text-align: center; }
 #pill-stop { display: none; color: #d8b36a; font-size: 9px; }
 body[data-adzan="playing"] #pill-stop { display: inline; }
+/* Mode ringkas (jendela aktif maximized): lebih pipih, isi sama (salat berikutnya dan hitung mundur). */
+body[data-compact] #pill { height: 22px; border-radius: 0 0 11px 11px; }
 #adzan-set input[type="range"] { width: 100%; accent-color: #d8b36a; }
 #adzan-set .adzan-times label { flex: 1 1 42%; }
 body:not([data-mode="open"]) #panel { display: none; }

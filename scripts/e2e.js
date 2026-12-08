@@ -384,6 +384,35 @@ const check = (name, ok, detail = '') => {
     s = await state();
     check('Ringkas: setelah panel ditutup, ringkas dan klik tembus aktif lagi', s.mode === 'pill' && s.compact && s.clickThrough, JSON.stringify(s));
 
+    // Temuan QA #8: klik (atau tombol ditahan) di pill membatalkan hitungan sampai kursor keluar.
+    top(onPill);
+    await sleep(250);
+    top(onPill, { button: true });
+    await sleep(150);
+    top(onPill);
+    await sleep(1400);
+    check('Ringkas: klik di pill lalu kursor diam: panel tidak terbuka', (await state()).mode === 'pill');
+    top({ x: onPill.x + 12, y: onPill.y });
+    await sleep(900);
+    check('Ringkas: setelah klik, bergeser di dalam pill pun tetap tidak membuka', (await state()).mode === 'pill');
+    top(away);
+    await sleep(300);
+    top(onPill, { button: true });
+    await sleep(1400);
+    const held = (await state()).mode;
+    top(onPill);
+    await sleep(900);
+    check('Ringkas: tombol ditahan di pill lalu dilepas: panel tidak terbuka', held === 'pill' && (await state()).mode === 'pill', held);
+    top(away, { button: true });
+    await sleep(300);
+    top(away);
+    await sleep(200);
+    top(onPill);
+    await sleep(1100);
+    check('Ringkas: keluar lalu masuk lagi (klik di luar pill diabaikan): panel terbuka', (await state()).mode === 'open');
+    top(away);
+    await sleep(900);
+
     await page.run('window.notch.adzan.test(40)');
     await sleep(700);
     const playing = await page.run('document.body.dataset.adzan || ""');

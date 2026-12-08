@@ -14,7 +14,7 @@ function seekCommand(state, seconds) {
   return `seek ${seconds}`;
 }
 
-function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge = () => {} }) {
+function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge = () => {}, onButton = () => {} }) {
   let child = null;
   let state = { active: false };
   let stopped = false;
@@ -42,6 +42,7 @@ function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge =
         }
         if (data.type === 'fullscreen') onFullscreen(data.value === true);
         if (data.type === 'topEdge') onTopEdge(data.value === true);
+        if (data.type === 'button') onButton(data.down === true);
         if (data.type !== 'media') return;
         failures = 0;
         state = data;
@@ -57,6 +58,7 @@ function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge =
       child = null;
       onFullscreen(false);
       onTopEdge(false);
+      onButton(false);
       // Gagal berulang (mis. skrip diblokir kebijakan Windows) ditandai tidak tersedia.
       state = { active: false, unavailable: failures >= 2 };
       if (stopped) return;

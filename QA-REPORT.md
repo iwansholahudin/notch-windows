@@ -636,3 +636,40 @@ Diuji 7 Des 2026 14:10–14:35 WIB. Layar 1920×1200, skala 125%, kursor, klik, 
 
 ### Keputusan
 - **LAYAK RILIS** untuk butir yang diminta (#6 lulus). Tidak ada bug baru.
+
+
+## Gerbang QA mode ringkas (commit ea2eca9 + db7338a, installer SHA256 BB8F4E69…), 8 Des 2026
+
+**Keputusan: LAYAK RILIS.** Dua temuan ringan (#8, #9), tidak menghalangi rilis.
+
+Lingkungan: 1920×1200, DPI 125%, Chrome asli (profil sementara, 8 tab), kursor/klik/keyboard asli. Upgrade senyap di atas instalasi pengguna; app.asar, exe, dan MediaHelper.ps1 identik dengan dist.
+
+| Uji | Hasil |
+|---|---|
+| e2e dev / e2e paket | Lulus 208/208, 53/53 |
+| Unit test | **Gagal 1 dari 116** (#9) |
+| Chrome maximized: klik tab di bawah pill | Lulus 30/30, panel tidak ikut terbuka |
+| Hitung mundur terbaca di pill ringkas | Lulus |
+| Lintasan cepat 10x, singgah 300 ms 10x, gerak pelan | Panel tidak terbuka |
+| Diam di pill | Terbuka 680–767 ms (10x); di luar pill tidak terbuka |
+| Panel diklik normal; ditutup (✕ atau keluar) lalu tembus klik lagi | Lulus |
+| Tidak maximized / desktop: pill normal, hover | Lulus, terbuka 215–283 ms |
+| Tepi atas: y=0 dan 8 px tengah = ringkas; 12 px, kiri, kanan = normal | Lulus |
+| F11 layar penuh | Notch sembunyi, kembali ringkas |
+| Setelan Off = perilaku lama, tersimpan setelah buka ulang, dikembalikan On | Lulus |
+| Pemberitahuan saat ringkas (peringatan ACL asli dari salinan sementara) | Tampil 5 dtk, bisa diklik, lalu ringkas lagi |
+| Tes adzan: Esc; diam di pill ringkas | Keduanya menghentikan |
+| Gmail terhubung, gmail.dat dan notes.dat identik, setelan lama tidak berubah | Lulus |
+| Peringatan ACL/helper di aplikasi terpasang (tab Pengaturan terbuka) | Tidak ada |
+
+Catatan setelan: di data pengguna, adzan Maghrib dan "Tandai dibaca" sudah **aktif** sebelum upgrade (bukan Off seperti catatan tugas). Tidak diubah.
+
+### Temuan
+- **#8 (ringan, UX)** Panel tetap muncul menutupi tab/halaman bila kursor diam setelah klik. Langkah: Chrome maximized, klik tab di bawah pill, jangan gerakkan mouse: panel terbuka setelah ±0,6 dtk. Sama saat tombol mouse ditahan (menyeret tab) lalu berhenti di pill. Konsisten dalam percobaan. Saran: batalkan hitungan diam setelah klik / selama tombol ditekan sampai kursor keluar pill.
+- **#9 (ringan, hanya tes)** `npm test` merah: `test/data-safety.test.js` menolak `spawn('powershell.exe', … topedge-probe.ps1)` di `scripts/e2e-packaged.js:62` karena tanpa `testEnv`. Aplikasi tidak terdampak.
+
+### Belum teruji
+Pemberitahuan OTP/email/salat asli dalam mode ringkas (hanya lewat tes otomatis); pop-up subjek dan OTP tersamar di aplikasi terpasang (sengaja tidak membuka email karena "Tandai dibaca saat dibuka" aktif; tercakup e2e, kodenya tidak berubah); DPI 100/150% manual; multi-monitor; restart Windows.
+
+### Koreksi laporan build 1500d95
+Di aplikasi terpasang yang terbukti tanpa scrollbar hanya subjek 1–2 baris (bukan 1–3); 3–4 baris diuji di halaman uji. Cek "tanpa peringatan ACL/helper" saat itu tidak sah (panel tertutup); kini sudah dicek benar untuk build ini.

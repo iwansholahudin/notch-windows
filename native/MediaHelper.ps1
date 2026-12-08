@@ -53,6 +53,7 @@ try {
     Add-Native 'GetWindowThreadProcessId' 'user32.dll' ([int]) @([IntPtr], [int].MakeByRefType())
     Add-Native 'GetAncestor' 'user32.dll' ([IntPtr]) @([IntPtr], [int])
     Add-Native 'IsIconic' 'user32.dll' ([bool]) @([IntPtr])
+    Add-Native 'GetAsyncKeyState' 'user32.dll' ([int16]) @([int])
     $native = $builder.CreateType()
     $rectBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(16)
     $monitorBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(40)
@@ -148,6 +149,44 @@ function Update-TopEdge {
             Send-Json ([ordered]@{ type = 'topEdge'; value = [bool]$value })
         }
     } catch {}
+}
+
+# Mouse buttons only (1 left, 2 right, 4 middle), never keyboard keys, and no global hook. Read only
+# while the notch is compact: a click there must not be followed by the panel opening over the tab.
+$script:buttonDown = $false
+function Update-Button {
+    if ($null -eq $native) { return }
+    $down = $false
+    $tapped = $false
+    if ($script:topEdge) {
+        foreach ($button in 1, 2, 4) {
+            $state = $native::GetAsyncKeyState($button)
+            if ($state -band 0x8000) { $down = $true }
+            if ($state -band 1) { $tapped = $true }  # pressed since the previous call
+        }
+    }
+    if ($down -ne $script:buttonDown) {
+        $script:buttonDown = $down
+        Send-Json ([ordered]@{ type = 'button'; down = $down })
+    } elseif ($tapped -and -not $down) {
+        # Pressed and released between two checks.
+        Send-Json ([ordered]@{ type = 'button'; down = $true })
+        Send-Json ([ordered]@{ type = 'button'; down = $false })
+    }
+}
+
+# Waits up to 500 ms for a command. While compact the buttons are checked about every 30 ms.
+function Wait-Command($task) {
+    if (-not $script:topEdge) {
+        Update-Button  # releases a button reported as held
+        return $task.Wait(500)
+    }
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        Update-Button
+        if ($task.Wait(20)) { return $true }
+    } while ($watch.ElapsedMilliseconds -lt 500)
+    return $false
 }
 
 function Read-Thumbnail($reference) {
@@ -252,7 +291,7 @@ while ($true) {
     try {
         Update-Fullscreen
         Update-TopEdge
-        if ($pending.Wait(500)) {
+        if (Wait-Command $pending) {
             $line = $pending.Result
             if ($null -eq $line) { break }
             $pending = $stdin.ReadLineAsync()

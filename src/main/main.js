@@ -54,6 +54,8 @@ let userHidden = false;
 let fullscreen = false;
 let topEdge = false; // laporan helper: jendela aktif maximized atau menyentuh tepi atas
 let compact = false; // topEdge dan setelannya aktif: pill pipih yang ditembus klik
+let buttonDown = false; // laporan helper (hanya saat topEdge): tombol mouse sedang ditekan
+let buttonTapped = false; // ada tekan sejak polling kursor sebelumnya (klik cepat)
 let loginBusy = false;
 let dialogBusy = false;
 let adzanId = 0;
@@ -236,6 +238,11 @@ function updateCompact(test) {
   publishAlert();
 }
 
+function onButton(down) {
+  buttonDown = down;
+  if (down) buttonTapped = true;
+}
+
 // Kursor dipantau lewat polling, bukan lewat jendela transparan yang bisa menghalangi klik.
 function watchCursor() {
   setInterval(() => {
@@ -258,8 +265,11 @@ function watchCursor() {
       lastInject = test.inject.seq;
       ingestMail({ newMail: Number(test.inject.mail) || 0, newOtp: test.inject.otp === true, reauth: test.inject.reauth === true });
     }
+    const pressed = test ? test.button === true : buttonDown || buttonTapped;
+    buttonTapped = false;
     const next = autohide.step({
       rest: slim() ? cursor : undefined,
+      pressed: slim() && pressed,
       now: Date.now(),
       mode,
       inZone: !calm && inside(cursor, zoneBox()),
@@ -546,7 +556,7 @@ function startMedia() {
     pushAlert({ key: 'helper', kind: 'warn', text: 'Panel musik mati: helper diubah', tab: 'music' });
     return;
   }
-  media = createMedia({ helperPath, onState, onFullscreen: (value) => (fullscreen = value), onTopEdge: (value) => (topEdge = value) });
+  media = createMedia({ helperPath, onState, onFullscreen: (value) => (fullscreen = value), onTopEdge: (value) => (topEdge = value), onButton });
 }
 
 // ACL folder aplikasi: bila bisa ditulis grup luas (Users, Authenticated Users, Everyone, ...), beri peringatan

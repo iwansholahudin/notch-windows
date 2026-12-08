@@ -98,3 +98,35 @@ test('helper media melaporkan topEdge dari proses yang sama (tanpa proses baru)'
   assert.match(media, /onTopEdge\(false\)/);
   assert.equal(media.match(/\bspawn\(/g).length, 1);
 });
+
+test('klik atau tombol ditahan di pill: hitungan batal sampai kursor keluar lalu masuk lagi', () => {
+  const a = createAutohide();
+  assert.equal(a.step(compact(0)), null);
+  assert.equal(a.step({ ...compact(200), pressed: true }), null);
+  for (const now of [300, 900, 5000]) assert.equal(a.step(compact(now)), null);
+  assert.equal(a.step(compact(5100, { x: 140, y: 5 })), null); // bergeser di dalam pill saja tidak cukup
+  assert.equal(a.step(compact(6000, { x: 140, y: 5 })), null);
+  assert.equal(a.step({ ...compact(6100), inZone: false, inWindow: false }), null);
+  assert.equal(a.step(compact(6200)), null);
+  assert.equal(a.step(compact(6800)), 'open');
+});
+
+test('klik di luar pill tidak berpengaruh; saat panel terbuka klik tidak mengubah apa pun', () => {
+  const a = createAutohide();
+  assert.equal(a.step({ ...compact(0), inZone: false, inWindow: false, pressed: true }), null);
+  assert.equal(a.step(compact(100)), null);
+  assert.equal(a.step(compact(700)), 'open');
+  const open = { ...over, mode: 'open' };
+  assert.equal(a.step({ ...open, now: 800, pressed: true }), null);
+  assert.equal(a.step({ ...open, now: 900, inZone: false, inWindow: false }), null);
+  assert.equal(a.step({ ...open, now: 1400, inZone: false, inWindow: false }), 'pill');
+});
+
+test('helper hanya membaca tombol mouse (bukan keyboard), tanpa hook global', () => {
+  const helper = read('native/MediaHelper.ps1');
+  assert.match(helper, /foreach \(\$button in 1, 2, 4\)/);
+  assert.equal(helper.match(/::GetAsyncKeyState\(/g).length, 1);
+  assert.doesNotMatch(helper, /SetWindowsHookEx|RegisterRawInputDevices|GetKeyboardState|GetKeyState\(/);
+  assert.match(read('src/main/media.js'), /data\.type === 'button'\) onButton\(data\.down === true\)/);
+  assert.match(read('src/main/media.js'), /onButton\(false\)/);
+});

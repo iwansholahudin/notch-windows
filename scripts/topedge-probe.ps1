@@ -4,6 +4,9 @@
 #   probe               : which process is hit at the probe point
 #   click               : real left click there, ONLY if the hit window is the test window; mouse is put back
 #   hover | back        : move the real mouse to the probe point / back to where it was
+#   clickstay           : instant click and leave the mouse there
+#   hold | release      : press at the probe point and keep it down / let go
+#   dragin              : press lower in the test window, then move up to the probe point, still pressed
 #   quit
 param([int]$OffsetX = 0, [int]$OffsetY = 40)
 $ErrorActionPreference = 'Stop'
@@ -70,6 +73,10 @@ function Get-Hit {
     @{ pid = [int]$owner; test = ($root -eq $form.Handle) }
 }
 
+function Send-Button([uint32]$flag) { [Probe]::mouse_event($flag, 0, 0, 0, [UIntPtr]::Zero) }
+$script:held = $false
+function Release-Button { if ($script:held) { Send-Button 4; $script:held = $false } }
+
 function Save-Mouse { $p = New-Object Probe+P; [Probe]::GetCursorPos([ref]$p) | Out-Null; $script:saved = $p }
 function Restore-Mouse { if ($script:saved) { [Probe]::SetCursorPos($script:saved.X, $script:saved.Y) | Out-Null; $script:saved = $null } }
 
@@ -102,12 +109,31 @@ try {
             }
             'hover' { Save-Mouse; [Probe]::SetCursorPos($point.X, $point.Y) | Out-Null }
             'back' { Restore-Mouse }
+            { $_ -in 'clickstay', 'hold', 'dragin' } {
+                # Press only when the test window is what gets hit.
+                $answer.done = (Get-Hit).test
+                if ($answer.done) {
+                    Save-Mouse
+                    $startY = $point.Y
+                    if ($command -eq 'dragin') { $startY = $point.Y + 200 }
+                    [Probe]::SetCursorPos($point.X, $startY) | Out-Null
+                    Wait-Pump 100
+                    Send-Button 2
+                    $script:held = $true
+                    # An instant tap (touchpad): released before the helper can see it held.
+                    if ($command -eq 'clickstay') { Release-Button }
+                    Wait-Pump 100
+                    [Probe]::SetCursorPos($point.X, $point.Y) | Out-Null
+                }
+            }
+            'release' { Release-Button }
         }
         Wait-Pump 100
         $answer.foreground = ([Probe]::GetForegroundWindow() -eq $form.Handle)
         [Console]::Out.WriteLine(($answer | ConvertTo-Json -Compress))
     }
 } finally {
+    Release-Button
     Restore-Mouse
     $form.Close()
 }

@@ -59,7 +59,7 @@ async function launchCopy(exePath, dataDir, stdio = 'ignore', args = []) {
 
 // Jendela uji asli + pemeriksa klik (scripts/topedge-probe.ps1): satu perintah, satu jawaban JSON.
 function startProbe() {
-  const proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'topedge-probe.ps1'), '-OffsetX', '130'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'topedge-probe.ps1'), '-OffsetX', '130'], { env: testEnv(work), stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = require('node:readline').createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
   const answer = () => Promise.race([lines.next().then((l) => JSON.parse(l.value)), sleep(20000).then(() => Promise.reject(new Error('probe diam')))]);
   return { proc, answer, send: (command) => (proc.stdin.write(`${command}\n`), answer()) };
@@ -112,6 +112,32 @@ async function topEdgeChecks(exePath) {
     await sleep(1200);
     s = await state();
     check('Asli: panel tertutup lagi setelah kursor pergi, klik tembus aktif kembali', s.mode === 'pill' && s.clickThrough, JSON.stringify(s));
+    // Temuan QA #8: setelah klik atau selama tombol ditekan, diam di pill tidak boleh membuka panel.
+    const stays = async (command) => {
+      const reply = await probe.send(command);
+      await sleep(1500);
+      return { mode: (await state()).mode, done: reply.done };
+    };
+    let r = await stays('clickstay');
+    check('Asli: klik lalu kursor diam di pill 1,5 detik: panel tidak terbuka', r.done && r.mode === 'pill', JSON.stringify(r));
+    await probe.send('back');
+    await sleep(500);
+    await probe.send('hover');
+    await sleep(1500);
+    const again = (await state()).mode;
+    await probe.send('back');
+    await sleep(1200);
+    check('Asli: keluar lalu masuk lagi: panel terbuka seperti biasa', again === 'open', again);
+    r = await stays('hold');
+    const released = await stays('release');
+    await probe.send('back');
+    check('Asli: tombol ditahan di pill, lalu dilepas tanpa bergerak: panel tidak terbuka', r.done && r.mode === 'pill' && released.mode === 'pill', JSON.stringify({ r, released }));
+    await sleep(500);
+    r = await stays('dragin');
+    await probe.send('release');
+    await probe.send('back');
+    check('Asli: seret dari bawah lalu berhenti di pill: panel tidak terbuka', r.done && r.mode === 'pill', JSON.stringify(r));
+    await sleep(1200);
     s = await settle('normal', false);
     const hit = await probe.send('probe');
     check('Asli: jendela biasa di tengah layar: pill normal yang menangkap klik (pembanding)', !s.compact && !s.clickThrough && !hit.test && hit.pid === notch.proc.pid, JSON.stringify({ ...s, hit, notch: notch.proc.pid }));

@@ -1,15 +1,32 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build `1500d95` lulus QA dan security; build mode ringkas menunggu QA. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build `1500d95` dan build mode ringkas `bb8f4e69` lulus QA; build perbaikan #8/#9 di bawah menunggu QA. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build terbaru: mode ringkas saat jendela di-maximize (8 Des 2026)
+## Build terbaru: perbaikan QA #8 dan #9 untuk mode ringkas (8 Des 2026)
 
 | | |
 |---|---|
-| File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 11:40, 123.185.151 byte) |
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 12:30, 123.185.910 byte) |
+| SHA256 | `379a2c63ed2702e1d487a285075440c9e2e6ae9cb81fa0d9c6343802fed13988` |
+
+Status: **lulus uji developer; belum dipasang dan belum diuji QA.** Installer yang sekarang terpasang (`bb8f4e69…`) diarsipkan di `dist\arsip-kandidat-bb8f4e69\`.
+
+- #8: pada mode ringkas, tombol mouse yang ditekan di atas pill (klik, klik ditahan, atau seret masuk) membatalkan hitungan 600 ms. Hitungan baru mulai setelah kursor keluar dari pill lalu masuk lagi. Klik di luar pill tidak berpengaruh.
+- Cara deteksi: `MediaHelper.ps1` membaca `GetAsyncKeyState` hanya untuk tombol mouse (kiri, kanan, tengah), hanya selama mode ringkas, tiap ±20 ms. Tanpa hook global, tanpa membaca keyboard. Yang dikirim ke aplikasi hanya "ditekan / tidak".
+- #9: probe uji di `scripts/e2e-packaged.js` dijalankan dengan lingkungan uji (`testEnv`). Tes data-safety tidak diubah. Catatan: laporan "116/116" pada build `bb8f4e69` keliru, karena tes unit dijalankan sebelum probe ditambahkan.
+
+Hasil uji: unit 119/119; e2e dev 212/212; e2e dev `E2E_SCALE=1.25` 212/212; e2e rilis 216/216; e2e:packaged 57/57 (termasuk klik, tahan, dan seret dengan mouse asli pada jendela uji); e2e:media 15/15.
+
+Belum diuji: Chrome asli dengan build ini, reaksi antivirus/EDR di komputer lain terhadap pembacaan tombol mouse, jendela yang berjalan sebagai administrator (status tombol mungkin tidak terbaca), sentuhan/pena, lebih dari satu monitor.
+
+## Build mode ringkas (`bb8f4e69`): mode ringkas saat jendela di-maximize (8 Des 2026)
+
+| | |
+|---|---|
+| File | `dist\arsip-kandidat-bb8f4e69\` (8 Des 2026 11:40, 123.185.151 byte) |
 | SHA256 | `bb8f4e6911b6f358863771df5c5c6a9c9f7250bf1e5384a51d91ea2d056314bb` |
 
-Status: **lulus uji developer; belum dipasang dan belum diuji QA.** Installer sebelumnya (`f0f8ee20…`) diarsipkan di `dist\arsip-kandidat-f0f8ee20\`.
+Status: **terpasang di komputer pengguna dan dinyatakan layak rilis oleh QA**, dengan dua temuan (#8, #9) yang diperbaiki pada build di atas.
 
 Keluhan pengguna: "notch menghalangi tab pada saat saya buka chrome".
 
@@ -19,11 +36,11 @@ Keluhan pengguna: "notch menghalangi tab pada saat saya buka chrome".
 - Klik tembus memakai `setIgnoreMouseEvents(true)` tanpa `forward`, jadi tidak ada hook mouse global. Akibatnya adzan pada mode ringkas dihentikan dengan membuka panel (diam di atas pill).
 - Deteksi: `MediaHelper.ps1` (proses yang sama) tiap 500 ms memeriksa jendela aktif di monitor utama: maximized, atau tepi atasnya ≤ 8 px dari atas area kerja dan melintasi tengah layar. Dialog di atas jendela maximized ikut dihitung. Desktop = normal. Taskbar, notch sendiri, atau jendela di monitor lain = keadaan sebelumnya dipertahankan. Yang dibaca hanya kelas, posisi, gaya, dan PID jendela (bukan judul atau isi).
 
-Batas deteksi: jendela yang tidak maximized dan berjarak > 8 px dari atas (walau masih tertutup pill) tidak terdeteksi; Chrome maximized yang tidak aktif (ada jendela kecil aktif di depannya) tidak dihitung; jeda deteksi ±0,5 detik; bila kursor ditinggal di atas pill ≥ 600 ms setelah mengklik tab, panel tetap terbuka; bila helper diblokir kebijakan, pill selalu normal.
+Batas deteksi: jendela yang tidak maximized dan berjarak > 8 px dari atas (walau masih tertutup pill) tidak terdeteksi; Chrome maximized yang tidak aktif (ada jendela kecil aktif di depannya) tidak dihitung; jeda deteksi ±0,5 detik; bila helper diblokir kebijakan, pill selalu normal.
 
-Hasil uji: unit 116/116; e2e dev 208/208; e2e dev `E2E_SCALE=1.25` 208/208; e2e rilis 212/212; e2e:packaged 53/53 (termasuk 8 cek dengan jendela Windows asli dan klik mouse asli, `scripts/topedge-probe.ps1`); e2e:media 15/15.
+Hasil uji saat itu: unit 115/116 (lihat #9); e2e dev 208/208; e2e dev `E2E_SCALE=1.25` 208/208; e2e rilis 212/212; e2e:packaged 53/53 (termasuk 8 cek dengan jendela Windows asli dan klik mouse asli, `scripts/topedge-probe.ps1`); e2e:media 15/15.
 
-Belum diuji: Chrome asli (yang dipakai jendela uji WinForms), lebih dari satu monitor, skala Windows selain 125% untuk deteksi asli, taskbar di atas layar, jendela yang berjalan sebagai administrator.
+Belum diuji saat itu: Chrome asli (yang dipakai jendela uji WinForms), lebih dari satu monitor, skala Windows selain 125% untuk deteksi asli, taskbar di atas layar, jendela yang berjalan sebagai administrator.
 
 Catatan uji: `e2e:packaged` gagal beberapa cek bila dijalankan sekitar 2 menit setelah masuk waktu salat (pemberitahuan "Waktu …" ikut tampil); jalankan ulang di luar jendela itu.
 
@@ -34,7 +51,7 @@ Catatan uji: `e2e:packaged` gagal beberapa cek bila dijalankan sekitar 2 menit s
 | File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 13:59, 123.183.771 byte) |
 | SHA256 | `f0f8ee20b34e23d955d484d933438f052f4a6cef9eeb43b74974abdd7a5cb3fc` |
 
-Status: **lulus QA dan terpasang di komputer pengguna** (sampai build mode ringkas di atas dipasang). Arsip build yang lebih lama sudah dihapus saat pembersihan.
+Status: **lulus QA dan terpasang di komputer pengguna** (sampai build mode ringkas `bb8f4e69` dipasang). Arsip build yang lebih lama sudah dihapus saat pembersihan.
 
 Perubahan:
 

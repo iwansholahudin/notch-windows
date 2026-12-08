@@ -6,7 +6,8 @@
 #   hover | back        : move the real mouse to the probe point / back to where it was
 #   clickstay           : instant click and leave the mouse there
 #   hold | release      : press at the probe point and keep it down / let go
-#   dragin              : press lower in the test window, then move up to the probe point, still pressed
+#   glide               : move up to the probe point with real mouse input (fast, then very slow)
+#   glideclick          : same, then a normal click shortly after stopping
 #   quit
 param([int]$OffsetX = 0, [int]$OffsetY = 40)
 $ErrorActionPreference = 'Stop'
@@ -77,6 +78,18 @@ function Send-Button([uint32]$flag) { [Probe]::mouse_event($flag, 0, 0, 0, [UInt
 $script:held = $false
 function Release-Button { if ($script:held) { Send-Button 4; $script:held = $false } }
 
+# Real mouse movement (counts as input, unlike SetCursorPos): absolute move on the primary screen.
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+function Send-Move([int]$x, [int]$y) {
+    $dx = [uint32][math]::Ceiling($x * 65535 / ($screen.Width - 1))
+    $dy = [uint32][math]::Ceiling($y * 65535 / ($screen.Height - 1))
+    [Probe]::mouse_event(0x8001, $dx, $dy, 0, [UIntPtr]::Zero)
+}
+function Move-Glide {
+    for ($y = $point.Y + 120; $y -gt $point.Y + 12; $y -= 8) { Send-Move $point.X $y; Wait-Pump 15 }
+    for ($y = $point.Y + 12; $y -ge $point.Y; $y -= 1) { Send-Move $point.X $y; Wait-Pump 30 }
+}
+
 function Save-Mouse { $p = New-Object Probe+P; [Probe]::GetCursorPos([ref]$p) | Out-Null; $script:saved = $p }
 function Restore-Mouse { if ($script:saved) { [Probe]::SetCursorPos($script:saved.X, $script:saved.Y) | Out-Null; $script:saved = $null } }
 
@@ -109,21 +122,31 @@ try {
             }
             'hover' { Save-Mouse; [Probe]::SetCursorPos($point.X, $point.Y) | Out-Null }
             'back' { Restore-Mouse }
-            { $_ -in 'clickstay', 'hold', 'dragin' } {
+            { $_ -in 'clickstay', 'hold' } {
                 # Press only when the test window is what gets hit.
                 $answer.done = (Get-Hit).test
                 if ($answer.done) {
                     Save-Mouse
-                    $startY = $point.Y
-                    if ($command -eq 'dragin') { $startY = $point.Y + 200 }
-                    [Probe]::SetCursorPos($point.X, $startY) | Out-Null
-                    Wait-Pump 100
+                    [Probe]::SetCursorPos($point.X, $point.Y) | Out-Null
+                    Wait-Pump 250
                     Send-Button 2
                     $script:held = $true
-                    # An instant tap (touchpad): released before the helper can see it held.
+                    # An instant tap (touchpad): down and up with nothing in between.
                     if ($command -eq 'clickstay') { Release-Button }
-                    Wait-Pump 100
-                    [Probe]::SetCursorPos($point.X, $point.Y) | Out-Null
+                }
+            }
+            { $_ -in 'glide', 'glideclick' } {
+                $answer.done = (Get-Hit).test
+                if ($answer.done) {
+                    Save-Mouse
+                    Move-Glide
+                    if ($command -eq 'glideclick') {
+                        Wait-Pump 150
+                        Send-Button 2
+                        $script:held = $true
+                        Wait-Pump 90
+                        Release-Button
+                    }
                 }
             }
             'release' { Release-Button }

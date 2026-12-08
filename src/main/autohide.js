@@ -40,7 +40,7 @@ function createAutohide({ showDelay = SHOW_DELAY, hideDelay = HIDE_DELAY } = {})
     // mode: 'pill' | 'open' | 'hidden'. Mengembalikan mode baru, atau null bila tidak berubah.
     // hidden = layar penuh (atau disembunyikan pengguna): pill pun tidak tampil.
     // rest = posisi kursor bila kursor harus diam (mode ringkas): bergerak mengulang hitungan jeda.
-    // pressed = tombol mouse ditekan: klik atau seret di pill bukan niat membuka panel, jadi
+    // pressed = ada klik atau tombol selagi kursor di pill: bukan niat membuka panel, jadi
     // kursor harus keluar dulu lalu masuk lagi.
     step({ now, mode, inZone, inWindow, hold, pinned, hidden, delay = showDelay, rest, pressed }) {
       if (hidden) {

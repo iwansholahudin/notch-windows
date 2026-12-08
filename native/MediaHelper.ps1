@@ -1,5 +1,6 @@
 # Media reader (GSMTC) for Notch Windows. Prints one JSON object per line on stdout.
-# Commands on stdin: prev | toggle | next | refresh | seek <whole seconds>. Exits when stdin closes.
+# Commands on stdin: prev | toggle | next | refresh | seek <whole seconds> | watch on | watch off.
+# Exits when stdin closes.
 # Keep this file ASCII only (Windows PowerShell 5.1 reads BOM-less files as ANSI).
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -53,10 +54,13 @@ try {
     Add-Native 'GetWindowThreadProcessId' 'user32.dll' ([int]) @([IntPtr], [int].MakeByRefType())
     Add-Native 'GetAncestor' 'user32.dll' ([IntPtr]) @([IntPtr], [int])
     Add-Native 'IsIconic' 'user32.dll' ([bool]) @([IntPtr])
-    Add-Native 'GetAsyncKeyState' 'user32.dll' ([int16]) @([int])
+    Add-Native 'GetLastInputInfo' 'user32.dll' ([bool]) @([IntPtr])
+    Add-Native 'GetPhysicalCursorPos' 'user32.dll' ([bool]) @([IntPtr])
     $native = $builder.CreateType()
     $rectBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(16)
     $monitorBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(40)
+    $inputBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(8)
+    $cursorBuffer = [System.Runtime.InteropServices.Marshal]::AllocHGlobal(8)
 } catch { $native = $null }
 
 function Read-Int($buffer, $offset) { [System.Runtime.InteropServices.Marshal]::ReadInt32($buffer, $offset) }
@@ -151,40 +155,54 @@ function Update-TopEdge {
     } catch {}
 }
 
-# Mouse buttons only (1 left, 2 right, 4 middle), never keyboard keys, and no global hook. Read only
-# while the notch is compact: a click there must not be followed by the panel opening over the tab.
-$script:buttonDown = $false
-function Update-Button {
-    if ($null -eq $native) { return }
-    $down = $false
-    $tapped = $false
-    if ($script:topEdge) {
-        foreach ($button in 1, 2, 4) {
-            $state = $native::GetAsyncKeyState($button)
-            if ($state -band 0x8000) { $down = $true }
-            if ($state -band 1) { $tapped = $true }  # pressed since the previous call
-        }
-    }
-    if ($down -ne $script:buttonDown) {
-        $script:buttonDown = $down
-        Send-Json ([ordered]@{ type = 'button'; down = $down })
-    } elseif ($tapped -and -not $down) {
-        # Pressed and released between two checks.
-        Send-Json ([ordered]@{ type = 'button'; down = $true })
-        Send-Json ([ordered]@{ type = 'button'; down = $false })
-    }
+# Input while the cursor rests on the compact pill (main sends "watch on" only then). Windows only
+# tells WHEN the last input happened, never which key or button. Input that did not move the cursor
+# is a click, key or wheel: main then keeps the panel closed. Only that yes is sent, once.
+$script:watching = $false
+$script:watchTick = $null
+$script:watchCursor = ''
+$script:sinceMove = New-Object System.Diagnostics.Stopwatch
+
+function Read-Cursor {
+    if (-not $native::GetPhysicalCursorPos($cursorBuffer)) { return '' }
+    "$(Read-Int $cursorBuffer 0),$(Read-Int $cursorBuffer 4)"
 }
 
-# Waits up to 500 ms for a command. While compact the buttons are checked about every 30 ms.
-function Wait-Command($task) {
-    if (-not $script:topEdge) {
-        Update-Button  # releases a button reported as held
-        return $task.Wait(500)
+function Update-Input {
+    if (($null -eq $native) -or (-not $script:watching)) { return }
+    # Cursor, then input time, then cursor again: a movement in between is seen as movement.
+    $before = Read-Cursor
+    [System.Runtime.InteropServices.Marshal]::WriteInt32($inputBuffer, 8)
+    if (-not $native::GetLastInputInfo($inputBuffer)) { return }
+    $tick = Read-Int $inputBuffer 4
+    $cursor = Read-Cursor
+    if ($null -ne $script:watchTick) {
+        if (($before -ne $cursor) -or ($cursor -ne $script:watchCursor)) {
+            $script:sinceMove.Restart()
+        } elseif (($tick -ne $script:watchTick) -and ((-not $script:sinceMove.IsRunning) -or ($script:sinceMove.ElapsedMilliseconds -ge 60))) {
+            # The 60 ms keep very slow movement (events without a new pixel) from counting.
+            $script:watching = $false
+            Send-Json ([ordered]@{ type = 'input'; value = $true })
+        }
     }
+    $script:watchTick = $tick
+    $script:watchCursor = $cursor
+}
+
+function Set-Watch([bool]$on) {
+    $script:watching = $on
+    $script:watchTick = $null
+    $script:sinceMove.Reset()
+    Update-Input  # takes the starting point right away
+}
+
+# Waits up to 500 ms for a command. While watching, input is checked about every 50 ms.
+function Wait-Command($task) {
+    if (-not $script:watching) { return $task.Wait(500) }
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     do {
-        Update-Button
-        if ($task.Wait(20)) { return $true }
+        Update-Input
+        if ($task.Wait(50)) { return $true }
     } while ($watch.ElapsedMilliseconds -lt 500)
     return $false
 }
@@ -295,6 +313,7 @@ while ($true) {
             $line = $pending.Result
             if ($null -eq $line) { break }
             $pending = $stdin.ReadLineAsync()
+            if ($line.Trim() -match '^watch (on|off)$') { Set-Watch ($Matches[1] -eq 'on'); continue }
             if ($line.Trim() -eq 'refresh') { $script:lastState = ''; $script:lastTrack = '' }
             else { Invoke-MediaCommand $line.Trim(); Start-Sleep -Milliseconds 250 }
             $round = 0

@@ -1,15 +1,38 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build terbaru (perbaikan #8/#9, commit `c779fd8`) layak rilis menurut QA dan sudah terpasang. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build review keamanan N18/N19 di bawah menunggu QA dan security. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build terbaru: perbaikan QA #8 dan #9 untuk mode ringkas (8 Des 2026)
+## Build terbaru: perbaikan review keamanan N18 dan N19 (8 Des 2026)
 
 | | |
 |---|---|
-| File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 12:30, 123.185.910 byte) |
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 12:53, 123.186.159 byte) |
+| SHA256 | `8e876f6652fcad2e444153aa68f6f4437e6b67255a9d4c9b62b4b10e862b8fd3` |
+
+Status: **lulus uji developer; belum dipasang oleh developer, belum diuji QA.** Installer build sebelumnya (`379a2c63…`) diarsipkan di `dist\arsip-kandidat-379a2c63\`.
+
+- N18: `GetAsyncKeyState` dan loop 20 ms dihapus. Helper memakai `GetLastInputInfo` (hanya waktu input terakhir) dan `GetPhysicalCursorPos`. Input yang tidak menggerakkan kursor (klik, tombol keyboard apa pun, roda) membatalkan hitungan 600 ms sampai kursor keluar dari pill lalu masuk lagi. Yang dikirim ke aplikasi hanya "ya, ada input".
+- N19: pemeriksaan input mati secara bawaan. Main mengirim `watch on` hanya selama pill ringkas ada di bawah kursor, dan `watch off` setelahnya. Setelan "Ciutkan" Off berarti tidak pernah diperiksa. Selama aktif, jeda antar pemeriksaan ±50 ms, dan berhenti setelah input pertama.
+- `GetForegroundWindow` masih dipakai (tiap 500 ms) untuk deteksi layar penuh dan jendela di tepi atas; tanpa itu keduanya tidak bisa diketahui.
+
+Perubahan perilaku dan batas:
+
+- Menyeret (tombol sudah ditekan di luar pill) lalu berhenti di pill: panel **sekarang terbuka** setelah 600 ms. Build `379a2c63` menahannya, tetapi itu butuh membaca status tombol.
+- Klik dalam ±0,15 detik pertama setelah kursor masuk pill, atau klik instan (tap) tepat saat kursor masih bergerak, bisa tidak terbaca.
+- Mengetik atau menggulir selagi kursor diam di pill juga menahan panel (disengaja, sesuai saran N18).
+
+Hasil uji: unit 120/120; e2e dev 212/212; e2e dev `E2E_SCALE=1.25` 212/212; e2e rilis 216/216; e2e:packaged 58/58, tiga run berturut-turut (mouse asli: klik, tahan, gerak sungguhan lalu diam, gerak lalu klik); e2e:media 15/15.
+
+Belum diuji: Chrome asli, antivirus/EDR selain Defender di mesin ini, keyboard dan roda asli di atas pill, touchpad, jendela administrator, lebih dari satu monitor.
+
+## Build `379a2c63`: perbaikan QA #8 dan #9 untuk mode ringkas (8 Des 2026)
+
+| | |
+|---|---|
+| File | `dist\arsip-kandidat-379a2c63\` (8 Des 2026 12:30, 123.185.910 byte) |
 | SHA256 | `379a2c63ed2702e1d487a285075440c9e2e6ae9cb81fa0d9c6343802fed13988` |
 
-Status: **LAYAK RILIS (QA, lihat `QA-REPORT.md` "Cek ulang perbaikan #8 dan #9") dan terpasang di komputer pengguna sebagai upgrade.** Installer belum bertanda tangan digital, jadi Windows SmartScreen bisa memberi peringatan. Arsip installer lama sudah dihapus saat pembersihan.
+Status: **dinyatakan layak rilis oleh QA (lihat `QA-REPORT.md` "Cek ulang perbaikan #8 dan #9") dan dipasang sebagai upgrade**; digantikan build di atas (temuan security N18/N19). Installer diarsipkan di `dist\arsip-kandidat-379a2c63\`.
 
 - #8: pada mode ringkas, tombol mouse yang ditekan di atas pill (klik, klik ditahan, atau seret masuk) membatalkan hitungan 600 ms. Hitungan baru mulai setelah kursor keluar dari pill lalu masuk lagi. Klik di luar pill tidak berpengaruh.
 - Cara deteksi: `MediaHelper.ps1` membaca `GetAsyncKeyState` hanya untuk tombol mouse (kiri, kanan, tengah), hanya selama mode ringkas, tiap ±20 ms. Tanpa hook global, tanpa membaca keyboard. Yang dikirim ke aplikasi hanya "ditekan / tidak".
@@ -26,7 +49,7 @@ Belum diuji: Chrome asli dengan build ini, reaksi antivirus/EDR di komputer lain
 | File | tidak disimpan lagi (8 Des 2026 11:40, 123.185.151 byte) |
 | SHA256 | `bb8f4e6911b6f358863771df5c5c6a9c9f7250bf1e5384a51d91ea2d056314bb` |
 
-Status: **sempat terpasang dan dinyatakan layak rilis oleh QA**, dengan dua temuan (#8, #9) yang diperbaiki pada build di atas.
+Status: **sempat terpasang dan dinyatakan layak rilis oleh QA**, dengan dua temuan (#8, #9) yang diperbaiki pada build `379a2c63`.
 
 Keluhan pengguna: "notch menghalangi tab pada saat saya buka chrome".
 

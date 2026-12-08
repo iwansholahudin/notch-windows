@@ -14,11 +14,12 @@ function seekCommand(state, seconds) {
   return `seek ${seconds}`;
 }
 
-function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge = () => {}, onButton = () => {} }) {
+function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge = () => {}, onInput = () => {} }) {
   let child = null;
   let state = { active: false };
   let stopped = false;
   let failures = 0;
+  let watching = false; // helper diminta memeriksa input (kursor di pill ringkas)
 
   function start() {
     try {
@@ -42,7 +43,7 @@ function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge =
         }
         if (data.type === 'fullscreen') onFullscreen(data.value === true);
         if (data.type === 'topEdge') onTopEdge(data.value === true);
-        if (data.type === 'button') onButton(data.down === true);
+        if (data.type === 'input' && data.value === true && watching) onInput();
         if (data.type !== 'media') return;
         failures = 0;
         state = data;
@@ -58,7 +59,7 @@ function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge =
       child = null;
       onFullscreen(false);
       onTopEdge(false);
-      onButton(false);
+      watching = false;
       // Gagal berulang (mis. skrip diblokir kebijakan Windows) ditandai tidak tersedia.
       state = { active: false, unavailable: failures >= 2 };
       if (stopped) return;
@@ -75,6 +76,12 @@ function createMedia({ helperPath, onState, onFullscreen = () => {}, onTopEdge =
     send(command) {
       if (!COMMANDS.has(command)) throw new Error('Perintah media tidak dikenal');
       if (child) child.stdin.write(`${command}\n`);
+    },
+    // Dipanggil tiap polling kursor; hanya perubahan yang dikirim.
+    watch(on) {
+      if (!child || on === watching) return;
+      watching = on;
+      child.stdin.write(`watch ${on ? 'on' : 'off'}\n`);
     },
     seek(seconds) {
       const command = seekCommand(state, seconds);
@@ -107,7 +114,7 @@ function createDisabledMedia(extra = {}) {
   const refuse = () => {
     throw new Error('Panel musik dimatikan');
   };
-  return { get: () => state, send: refuse, seek: refuse, kill() {}, stop() {} };
+  return { get: () => state, send: refuse, seek: refuse, watch() {}, kill() {}, stop() {} };
 }
 
 module.exports = { createMedia, createDisabledMedia, seekCommand, COMMANDS };

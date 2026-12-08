@@ -112,7 +112,7 @@ async function topEdgeChecks(exePath) {
     await sleep(1200);
     s = await state();
     check('Asli: panel tertutup lagi setelah kursor pergi, klik tembus aktif kembali', s.mode === 'pill' && s.clickThrough, JSON.stringify(s));
-    // Temuan QA #8: setelah klik atau selama tombol ditekan, diam di pill tidak boleh membuka panel.
+    // Temuan QA #8: setelah klik atau tombol ditahan, diam di pill tidak boleh membuka panel.
     const stays = async (command) => {
       const reply = await probe.send(command);
       await sleep(1500);
@@ -133,10 +133,13 @@ async function topEdgeChecks(exePath) {
     await probe.send('back');
     check('Asli: tombol ditahan di pill, lalu dilepas tanpa bergerak: panel tidak terbuka', r.done && r.mode === 'pill' && released.mode === 'pill', JSON.stringify({ r, released }));
     await sleep(500);
-    r = await stays('dragin');
-    await probe.send('release');
+    r = await stays('glide');
     await probe.send('back');
-    check('Asli: seret dari bawah lalu berhenti di pill: panel tidak terbuka', r.done && r.mode === 'pill', JSON.stringify(r));
+    check('Asli: gerak mouse sungguhan (cepat lalu sangat pelan) lalu diam: panel tetap terbuka', r.done && r.mode === 'open', JSON.stringify(r));
+    await sleep(1500);
+    r = await stays('glideclick');
+    await probe.send('back');
+    check('Asli: gerak mouse sungguhan, berhenti, klik: panel tidak terbuka', r.done && r.mode === 'pill', JSON.stringify(r));
     await sleep(1200);
     s = await settle('normal', false);
     const hit = await probe.send('probe');

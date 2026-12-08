@@ -122,11 +122,27 @@ test('klik di luar pill tidak berpengaruh; saat panel terbuka klik tidak menguba
   assert.equal(a.step({ ...open, now: 1400, inZone: false, inWindow: false }), 'pill');
 });
 
-test('helper hanya membaca tombol mouse (bukan keyboard), tanpa hook global', () => {
+test('helper tidak membaca tombol atau tombol mouse mana pun, tanpa hook global (N18)', () => {
   const helper = read('native/MediaHelper.ps1');
-  assert.match(helper, /foreach \(\$button in 1, 2, 4\)/);
-  assert.equal(helper.match(/::GetAsyncKeyState\(/g).length, 1);
-  assert.doesNotMatch(helper, /SetWindowsHookEx|RegisterRawInputDevices|GetKeyboardState|GetKeyState\(/);
-  assert.match(read('src/main/media.js'), /data\.type === 'button'\) onButton\(data\.down === true\)/);
-  assert.match(read('src/main/media.js'), /onButton\(false\)/);
+  assert.doesNotMatch(helper, /GetAsyncKeyState|GetKeyState|GetKeyboardState|SetWindowsHookEx|RegisterRawInputDevices|GetRawInputData/);
+  assert.equal(helper.match(/::GetLastInputInfo\(/g).length, 1);
+  assert.doesNotMatch(helper, /Wait\(20\)/);
+  // Yang dikirim ke main hanya "ya, ada input": tanpa waktu, posisi, atau jenisnya.
+  assert.match(helper, /Send-Json \(\[ordered\]@\{ type = 'input'; value = \$true \}\)/);
+  assert.equal(helper.match(/type = 'input'/g).length, 1);
+});
+
+test('pemeriksaan input mati kecuali diminta main, yaitu pill ringkas di bawah kursor (N19)', () => {
+  const helper = read('native/MediaHelper.ps1');
+  assert.match(helper, /\$script:watching = \$false\r?\n\$script:watchTick/);
+  assert.match(helper, /if \(\(\$null -eq \$native\) -or \(-not \$script:watching\)\) \{ return \}/);
+  assert.match(helper, /if \(-not \$script:watching\) \{ return \$task\.Wait\(500\) \}/);
+  assert.match(helper, /\^watch \(on\|off\)\$/);
+  const main = read('src/main/main.js');
+  assert.match(main, /media\?\.watch\(!test && clickThrough\(\) && inside\(cursor, zoneBox\(\)\)\);/);
+  const media = read('src/main/media.js');
+  assert.match(media, /data\.type === 'input' && data\.value === true && watching\) onInput\(\)/);
+  assert.match(media, /if \(!child \|\| on === watching\) return;/);
+  assert.match(media, /watching = false;/);
+  assert.doesNotThrow(() => require('../src/main/media').createDisabledMedia().watch(true));
 });

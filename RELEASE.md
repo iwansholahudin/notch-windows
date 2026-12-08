@@ -1,15 +1,40 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build final lulus QA dan security; belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build `1500d95` lulus QA dan security; build mode ringkas menunggu QA. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build final (`1500d95`): pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5/#6/#7 (7 Des 2026)
+## Build terbaru: mode ringkas saat jendela di-maximize (8 Des 2026)
+
+| | |
+|---|---|
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (8 Des 2026 11:40, 123.185.151 byte) |
+| SHA256 | `bb8f4e6911b6f358863771df5c5c6a9c9f7250bf1e5384a51d91ea2d056314bb` |
+
+Status: **lulus uji developer; belum dipasang dan belum diuji QA.** Installer sebelumnya (`f0f8ee20…`) diarsipkan di `dist\arsip-kandidat-f0f8ee20\`.
+
+Keluhan pengguna: "notch menghalangi tab pada saat saya buka chrome".
+
+- Mode ringkas: pill 160×22 (normal 160×30), isi sama (salat berikutnya, hitung mundur, lencana), **klik menembusnya**. Panel terbuka hanya bila kursor diam di atas pill 600 ms (gerak > 6 px mengulang hitungan); zona pemicu hanya pill itu.
+- Panel terbuka: klik normal. Pemberitahuan: tampil dan bisa diklik seperti biasa, lalu ringkas lagi.
+- Setelan ⚙ "Ciutkan saat jendela di-maximize" (bawaan On; setelan lama tidak berubah saat upgrade). Off = perilaku lama.
+- Klik tembus memakai `setIgnoreMouseEvents(true)` tanpa `forward`, jadi tidak ada hook mouse global. Akibatnya adzan pada mode ringkas dihentikan dengan membuka panel (diam di atas pill).
+- Deteksi: `MediaHelper.ps1` (proses yang sama) tiap 500 ms memeriksa jendela aktif di monitor utama: maximized, atau tepi atasnya ≤ 8 px dari atas area kerja dan melintasi tengah layar. Dialog di atas jendela maximized ikut dihitung. Desktop = normal. Taskbar, notch sendiri, atau jendela di monitor lain = keadaan sebelumnya dipertahankan. Yang dibaca hanya kelas, posisi, gaya, dan PID jendela (bukan judul atau isi).
+
+Batas deteksi: jendela yang tidak maximized dan berjarak > 8 px dari atas (walau masih tertutup pill) tidak terdeteksi; Chrome maximized yang tidak aktif (ada jendela kecil aktif di depannya) tidak dihitung; jeda deteksi ±0,5 detik; bila kursor ditinggal di atas pill ≥ 600 ms setelah mengklik tab, panel tetap terbuka; bila helper diblokir kebijakan, pill selalu normal.
+
+Hasil uji: unit 116/116; e2e dev 208/208; e2e dev `E2E_SCALE=1.25` 208/208; e2e rilis 212/212; e2e:packaged 53/53 (termasuk 8 cek dengan jendela Windows asli dan klik mouse asli, `scripts/topedge-probe.ps1`); e2e:media 15/15.
+
+Belum diuji: Chrome asli (yang dipakai jendela uji WinForms), lebih dari satu monitor, skala Windows selain 125% untuk deteksi asli, taskbar di atas layar, jendela yang berjalan sebagai administrator.
+
+Catatan uji: `e2e:packaged` gagal beberapa cek bila dijalankan sekitar 2 menit setelah masuk waktu salat (pemberitahuan "Waktu …" ikut tampil); jalankan ulang di luar jendela itu.
+
+## Build sebelumnya (`1500d95`): pop-up Gmail, Tandai dibaca (opt-in), Chrome, garis salat + perbaikan review N14–N17 dan bug QA #4/#5/#6/#7 (7 Des 2026)
 
 | | |
 |---|---|
 | File | `dist\NotchWindows-Setup-1.0.0.exe` (7 Des 2026 13:59, 123.183.771 byte) |
 | SHA256 | `f0f8ee20b34e23d955d484d933438f052f4a6cef9eeb43b74974abdd7a5cb3fc` |
 
-Status: **lulus QA dan terpasang di komputer pengguna.** Arsip build lama sudah dihapus saat pembersihan; di `dist` hanya tersisa installer ini.
+Status: **lulus QA dan terpasang di komputer pengguna** (sampai build mode ringkas di atas dipasang). Arsip build yang lebih lama sudah dihapus saat pembersihan.
 
 Perubahan:
 

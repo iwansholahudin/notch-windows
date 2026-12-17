@@ -1,8 +1,22 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build terbaru (perbaikan N18/N19, commit `0e4e7e4`) layak rilis menurut security dan QA, dan sudah terpasang. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build terbaru (Electron 45.8.0) sudah terpasang sebagai upgrade. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
 
-## Build terbaru: perbaikan review keamanan N18 dan N19 (8 Des 2026)
+## Build terbaru: Electron 45.6.1 ke 45.8.0 (17 Des 2026)
+
+| | |
+|---|---|
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (17 Des 2026, 123.098.940 byte) |
+| SHA256 | `802efaa2446776daf7576f98ab11e37ee6041fe8e59efa97aff60671faf841e3` |
+
+- Electron 45.8.0 (16 Des 2026 UTC): Node.js 24.24.0 (perbaikan keamanan Node 9 Des), Chromium 156.0.8078.149, backport perbaikan V8/Skia/ANGLE. Tidak ada breaking change. Tanpa perubahan kode aplikasi.
+- Catatan: versi "45.8.1" yang direncanakan tidak ada di npm; 45.8.0 adalah versi terbaru dengan Node 24.24.0.
+
+Hasil uji: unit 120/120; e2e dev 212/212; e2e:packaged 58/58; e2e:media 15/15. Upgrade sungguhan dengan installer senyap (`/S`, exit 0): aplikasi jalan, entri autostart tetap mengarah ke exe terpasang, `notes.dat`, `gmail.dat`, `Local State` identik dengan cadangan; `settings.dat` ukuran sama (ditulis ulang saat buka karena deteksi lokasi).
+
+Belum diuji: touchpad fisik, notifikasi nyata saat ringkas, skala 100%/150%, lebih dari satu monitor, restart Windows.
+
+## Build `8e876f66`: perbaikan review keamanan N18 dan N19 (8 Des 2026)
 
 | | |
 |---|---|

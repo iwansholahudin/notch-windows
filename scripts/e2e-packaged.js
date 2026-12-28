@@ -194,7 +194,7 @@ async function topEdgeChecks(exePath) {
     check('halaman paket termuat (bukan chrome-error)', page.url === 'app://notch/src/renderer/index.html' && page.title === 'Notch Windows' && page.panel, page.url);
     check('CSS dan skrip termuat', page.styled === 'flex' && await run('typeof showView === "function"'));
     check('IPC dari halaman diterima', await run('window.notch.init().then((s) => Boolean(s.prayer.city))'));
-    check('latar Kaabah termuat', await run('new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth === 600); i.onerror = () => r(false); i.src = "../../assets/kaaba.webp"; })'));
+    check('latar Kaabah termuat', await run('new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth === 2336 && i.naturalHeight === 1752); i.onerror = () => r(false); i.src = "../../assets/kaaba.webp"; })'));
 
     const media = await run(`new Promise((done) => { const a = new Audio('app://notch/assets/adzan/adzan-makkah.mp3'); a.muted = true; a.onerror = () => done({ error: 'muat' }); a.onloadedmetadata = async () => { try { await a.play(); } catch { return done({ error: 'putar' }); } setTimeout(() => done({ duration: Math.round(a.duration), at: a.currentTime, seekable: a.seekable.length > 0 }), 1500); }; })`);
     check('adzan bawaan termuat di paket rilis dan berjalan', !media.error && media.duration >= 195 && media.duration <= 210 && media.at > 0.5 && media.seekable, JSON.stringify(media));

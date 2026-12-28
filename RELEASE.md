@@ -1,8 +1,24 @@
 # Rilis Notch Windows 1.0.0
 
-Status: **build terbaru (Electron 45.8.0) sudah terpasang sebagai upgrade. Belum dibagikan.** Kode sumber disimpan di repo GitHub private; installer dan rilis tidak diunggah.
+Status: **build terbaru (`7d21767b`, pembaruan background Ka'bah 2K pada Electron 45.8.0) sudah terpasang sebagai upgrade dan terverifikasi menyala otomatis pasca-restart Windows. Belum dibagikan.** Kode sumber disimpan di repo GitHub; installer dan rilis tidak diunggah.
 
-## Build terbaru: Electron 45.6.1 ke 45.8.0 (17 Des 2026)
+## Build terbaru (`7d21767b`): pembaruan background Ka'bah 2K 3D fotorealistis (28 Des 2026)
+
+| | |
+|---|---|
+| File | `dist\NotchWindows-Setup-1.0.0.exe` (28 Des 2026 04:58, 123.659.244 byte) |
+| SHA256 | `7d21767b7259af5be9ca1cfd9cbf3da8d63895a62f13905c88407b988beb8d12` |
+| Tanda tangan digital | Tidak ada (`NotSigned`; Windows SmartScreen dapat menampilkan peringatan pada unduhan baru) |
+
+- Latar panel salat diperbarui ke aset Ka'bah 2K 3D fotorealistis hasil Gemini Nano Banana 3 (`design/kaaba-2k-new.jpeg`, 2.542.622 byte) yang dikonversi pada resolusi asli `2336×1752` px menjadi `assets/kaaba.webp` (622.680 byte, kualitas WebP 0,91, scrim `bright`).
+- `scripts/make-background.js` mengonversi gambar desain 4:3 pada resolusi asli (native 2K, tanpa perkecil ke `600×450`) dengan prioritas sumber `design/kaaba-2k-new.jpeg`.
+- `scripts/e2e-packaged.js` memverifikasi dimensi `assets/kaaba.webp` terpaket `2336×1752` px.
+
+Hasil verifikasi: dinyatakan **LAYAK RILIS** oleh QA (tampilan latar Ka'bah 2K dan pengujian paket rilis lulus); upgrade di atas instalasi aktif (`%LOCALAPPDATA%\Programs\Notch Windows`) dengan cadangan penuh lebih dulu berjalan normal, seluruh data pengguna di `%APPDATA%\NotchWindows` (`notes.dat`, `gmail.dat`, `settings.dat`, `Local State`) tetap utuh; autostart Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `id.notchwindows.app`) tetap aktif dan terverifikasi menyalakan `Notch Windows.exe` otomatis pasca-restart Windows pada 28 Des 2026.
+
+Belum diuji pada build ini: uninstall penuh pada instalasi aktif (sengaja tidak dijalankan), skala 100%/150%, lebih dari satu monitor.
+
+## Build `802efaa2`: Electron 45.6.1 ke 45.8.0 (17 Des 2026)
 
 | | |
 |---|---|
